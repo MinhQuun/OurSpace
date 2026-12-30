@@ -89,8 +89,19 @@ async function handle(request: NextRequest, context: Context, write: boolean) {
     if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
     const input = await body(request);
     const record = input as Record<string, unknown>;
-    if (action === "purge_expired")
-      return json({ purged: await auth.trash.purgeExpired(match[1]) });
+    if (action === "purge_expired") {
+      const ids = record.itemIds;
+      if (
+        !Array.isArray(ids) ||
+        !ids.length ||
+        ids.length > 100 ||
+        ids.some((id) =>
+          typeof id !== "string" ||
+          !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+        )
+      ) return json({ error: "invalid_input" }, 400);
+      return json({ purged: await auth.trash.purgeExpired(match[1], ids) });
+    }
     const commandId = record.commandId as string;
     const itemId = record.itemId as string;
     if (action === "restore")

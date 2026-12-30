@@ -210,3 +210,5 @@ Knowns query cuối xác nhận 13/13 task Stage 07 DONE, gồm OS-787P8V với 
 - Áp dụng `0423_food_places_overview_chronology.sql` sau 0422. Đã thử nâng cấp dữ liệu mẫu, chạy lại và cài mới trên PostgreSQL riêng. `python scripts/integration_db.py -k test_m03_overview -k test_m03_discovery` đạt 4/4.
 - [Đối chiếu trên ego-browser](../ReviewFindings/History/2026-12-29.md#os-jngnwx) ở 1908 px và 390 px. Playwright theo `playwright.media.config.ts` với `e2e/food-places/` đạt 20/20 desktop và 20/20 mobile.
 - Local đạt lint, typecheck, build, 417/417 Vitest và 21/21 kiểm thử yêu cầu. `node scripts/check_quality.mjs` kiểm kê đủ 8 worker, 20 bước kiểm tra chạy một lần, 242 cặp project và test riêng biệt cùng một ca kiểm tra truyền lỗi. Đây là kết quả local trước push.
+
+30/12/2026 · [review_m03](../ReviewFindings/History/2026-12-30.md) ACCEPT REV-0112/0113 tại 5fdb2f41. Cả hai VERIFIED_FIXED.

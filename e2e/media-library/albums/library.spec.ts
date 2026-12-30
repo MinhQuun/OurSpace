@@ -71,12 +71,13 @@ test("expired album cleanup retains restorable albums",async({page,context})=>{
   await expect(page.getByText("Foreign expired fixture",{exact:true})).toHaveCount(0);
   await expect(old.getByRole("button",{name:"Khôi phục",exact:true})).toBeDisabled();
   await expect(recent.getByRole("button",{name:"Khôi phục",exact:true})).toBeEnabled();
-  await page.getByRole("button",{name:"Dọn mục hết hạn (1)",exact:true}).click();
-  await expect(page.getByText("Đã dọn 1 mục đã hết hạn.",{exact:true})).toBeVisible();
+  page.once("dialog",async dialog=>{expect(dialog.message()).toContain("Ẩn 1 mục");await dialog.accept();});
+  await page.getByRole("button",{name:"Ẩn mục hết hạn (1)",exact:true}).click();
+  await expect(page.getByText("Đã ẩn 1 mục đã hết hạn. Dữ liệu vẫn được lưu trên hệ thống.",{exact:true})).toBeVisible();
   await expect(old).toHaveCount(0);
   await expect(recent.getByRole("button",{name:"Khôi phục",exact:true})).toBeEnabled();
-  expect((await db.query("SELECT state FROM account_platform.trashed_items WHERE owner_id=$1",[other])).rows[0].state).toBe("trashed");
-  expect((await db.query("SELECT id FROM media_library.albums WHERE id=$1",[albums[0]])).rowCount).toBe(0);
+  expect((await db.query("SELECT state,hidden_at FROM account_platform.trashed_items WHERE owner_id=$1",[other])).rows[0]).toEqual({state:"trashed",hidden_at:null});
+  expect((await db.query("SELECT id FROM media_library.albums WHERE id=$1",[albums[0]])).rowCount).toBe(1);
   expect((await db.query("SELECT id FROM media_library.albums WHERE id=$1",[albums[1]])).rowCount).toBe(1);
   await recent.getByRole("button",{name:"Khôi phục",exact:true}).click();
   await expect(page.getByText("Đã khôi phục nội dung.",{exact:true})).toBeVisible();
@@ -244,7 +245,7 @@ test("viewer manages album membership and retries uncertain changes",async({page
   await page.getByRole("link",{name:"Mở thùng rác để khôi phục",exact:true}).click();
   const purgeRequests:string[]=[];
   page.on("request",request=>{if(new URL(request.url()).pathname==="/api/trash/purge")purgeRequests.push(request.postData()??"");});
-  await expect(page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Ẩn khỏi Thùng rác",exact:true})).toBeDisabled();
   await expect(page.getByRole("button",{name:"Khôi phục",exact:true})).toBeEnabled();
   expect(purgeRequests).toHaveLength(0);
   const restoreBodies:string[]=[];let loseRestore=true;
@@ -254,7 +255,7 @@ test("viewer manages album membership and retries uncertain changes",async({page
   });
   await page.getByRole("button",{name:"Khôi phục",exact:true}).click();
   await expect(page.getByRole("alert").filter({hasText:"Chưa xác nhận được kết quả"})).toBeVisible();
-  await expect(page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Ẩn khỏi Thùng rác",exact:true})).toBeDisabled();
   await expect(page.getByRole("button",{name:"Tải lại",exact:true})).toBeDisabled();
   await page.getByRole("button",{name:"Thử lại thao tác chưa xác nhận",exact:true}).click();
   await expect(page.getByText("Đã khôi phục nội dung.",{exact:true})).toBeVisible();
@@ -271,7 +272,7 @@ test("viewer manages album membership and retries uncertain changes",async({page
   await page.reload();
   await expect(page.getByRole("button",{name:"Khôi phục",exact:true})).toBeDisabled();
   page.once("dialog",async dialog=>{expect(dialog.message()).toContain("không thể khôi phục");await dialog.dismiss();});
-  await page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true}).click();
+  await page.getByRole("button",{name:"Ẩn khỏi Thùng rác",exact:true}).click();
   expect(purgeRequests).toHaveLength(0);
   const purgeBodies:string[]=[];let losePurge=true;
   await page.route("**/api/trash/purge",async route=>{
@@ -279,15 +280,16 @@ test("viewer manages album membership and retries uncertain changes",async({page
    if(losePurge){losePurge=false;expect(response.status()).toBe(200);await route.abort();}else await route.fulfill({response});
   });
   page.once("dialog",async dialog=>{expect(dialog.message()).toContain("không thể khôi phục");await dialog.accept();});
-  await page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true}).click();
+  await page.getByRole("button",{name:"Ẩn khỏi Thùng rác",exact:true}).click();
   await expect(page.getByRole("alert").filter({hasText:"Chưa xác nhận được kết quả"})).toBeVisible();
   await expect(page.getByRole("button",{name:"Khôi phục",exact:true})).toBeDisabled();
   await page.getByRole("button",{name:"Thử lại thao tác chưa xác nhận",exact:true}).click();
-  await expect(page.getByText("Đã xử lý xóa vĩnh viễn theo quy tắc của phân hệ nguồn.",{exact:true})).toBeVisible();
+  await expect(page.getByText("Đã ẩn mục khỏi Thùng rác. Dữ liệu vẫn được lưu trên hệ thống.",{exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Ẩn khỏi Thùng rác",exact:true})).toHaveCount(0);
   expect(purgeBodies).toHaveLength(2);expect(purgeBodies[0]).toBe(purgeBodies[1]);
   expect((await db.query("SELECT count(*)::int n FROM app_internal.audit_events WHERE command_id=$1",[JSON.parse(purgeBodies[0]).commandId])).rows[0].n).toBe(1);
-  expect((await db.query("SELECT id FROM media_library.albums WHERE id=$1",[albums[1].id])).rowCount).toBe(0);
-  expect((await db.query("SELECT album_id FROM media_library.album_items WHERE album_id=$1",[albums[1].id])).rowCount).toBe(0);
+  expect((await db.query("SELECT id FROM media_library.albums WHERE id=$1",[albums[1].id])).rowCount).toBe(1);
+  expect((await db.query("SELECT album_id FROM media_library.album_items WHERE album_id=$1",[albums[1].id])).rowCount).toBe(1);
   expect((await db.query("SELECT deleted_at FROM account_platform.resources WHERE id=$1",[media])).rows[0].deleted_at).toBeNull();
   await page.goto("/media");
   await expect(page.getByRole("button",{name:"Xem Album member fixture",exact:true})).toBeVisible();

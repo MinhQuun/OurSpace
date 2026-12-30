@@ -642,3 +642,5 @@ Dùng fixture synthetic §16.1. A/B có phiên đã xác minh, C là người ng
 | 32 | Tiếp tục scheduler trên DB phục hồi | 0 Letter và thông báo gửi trùng, không Reveal Capsule Pause. `m10_recovery_drill.mjs` |
 
 M10 sở hữu phiên, Space, ACL, cấu hình, Notification Center, export và lifecycle. M01–09 giữ quyền ghi và quy tắc miền của từng nguồn. Ma trận trên không cấp thêm quyền qua liên kết. Phân loại từng CR theo Supplement vẫn được giữ nguyên. PASS ở cột thực thi biểu thị kiểm tra trong phạm vi P0, không phê duyệt OP còn mở.
+
+30/12/2026 · [REV-0114](Stage-14-P0-Gap-Audit.md#rev-0114) đã sửa. Bằng chứng P0-M10-08 tại 13.07 chỉ bao phủ fixture M10 và luồng điều khiển, không đủ để nghiệm thu E2E-30 toàn hệ thống.

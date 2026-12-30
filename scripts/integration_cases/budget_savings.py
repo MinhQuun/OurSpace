@@ -1192,3 +1192,84 @@ class BudgetSavingsTests(MoneyCase):
         # Attempting a second reversal after confirmation MUST also be rejected.
         self.deny(self.act, f, 'correct_movement', 'a', movement=m1, reason='Thử đảo lại')
         self.assertEqual(self.fund(f)['balance'], '2000000')
+
+    def test_rev0115_pre_disconnect_fx_settlement_preserved(self):
+        jpy_exp = self.money(
+            'expense.create', title='Tokyo FX Debt', amount='2000', currency='JPY',
+            spentOn='2026-12-29', splitMethod='equal',
+            payments=[dict(accountId=self.a, amount='2000')],
+            participants=[dict(accountId=self.a), dict(accountId=self.b)],
+        )
+        self.money('expense.grant', id=jpy_exp, version=1, space=self.space, recipient=self.b, role='viewer')
+        self.money('expense.approve', 'b', id=jpy_exp, version=2)
+        fx_cmd = key()
+        fx_payload = dict(
+            receiverId=self.a, amount='1000', currency='JPY',
+            receivedCurrency='VND', receivedAmount='169900',
+            fxRate='170', fxEffectiveDate='2026-12-29', fxSource='A/B',
+            fxFee='100', fxRemainder='0', acceptFx=True,
+        )
+        fx_id = self.money('settlement.create_cross_currency', 'b', cmd=fx_cmd, **fx_payload)
+        self.money('settlement.confirm', 'a', id=fx_id, version=1, acceptFx=True)
+        # Before disconnect: JPY settled to 0 for both A and B.
+        self.assertEqual([x for x in self.view('a', view='balances') if x['currency'] == 'JPY'][0]['net'], '0')
+        self.assertEqual([x for x in self.view('b', view='balances') if x['currency'] == 'JPY'][0]['net'], '0')
+
+        # Freeze Space within the 30-day processing window (DEC-03 / REV-0115).
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at)
+            VALUES ('{self.space}','{self.a}',clock_timestamp());
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';
+          UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';
+          COMMIT;""")
+        for who in ('a', 'b'):
+            bals = [x for x in self.view(who, view='balances') if x['currency'] == 'JPY']
+            self.assertEqual(len(bals), 1)
+            self.assertEqual(bals[0]['net'], '0')
+            sts = [s for s in self.view(who, view='settlements') if s['id'] == fx_id]
+            self.assertEqual(len(sts), 1)
+            self.assertEqual(sts[0]['status'], 'confirmed')
+        # Idempotent replay returns exact same settlement ID with 0 duplicates.
+        self.assertEqual(self.money('settlement.create_cross_currency', 'b', cmd=fx_cmd, **fx_payload), fx_id)
+        self.assertEqual(self.query(f"SELECT count(*) FROM budget_savings.settlements WHERE space_id='{self.space}'"), '1')
+
+        # Non-member C cannot see A/B settlements.
+        outsider = key()
+        self.query(f"""INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active');
+          INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            VALUES ('{key()}','{outsider}',repeat('c',64),clock_timestamp()+interval '1 hour');""")
+        self.assertEqual(self.view('c', view='settlements'), [])
+
+        # Post-disconnect cutoff check: decided_at >= initiated_at MUST be hidden.
+        self.query(f"""UPDATE budget_savings.settlements
+          SET decided_at = (SELECT initiated_at + interval '1 second' FROM account_platform.space_disconnects WHERE space_id='{self.space}')
+          WHERE id='{fx_id}';""")
+        self.assertEqual([s for s in self.view('a', view='settlements') if s['id'] == fx_id], [])
+        self.query(f"""UPDATE budget_savings.settlements
+          SET decided_at = (SELECT initiated_at - interval '1 second' FROM account_platform.space_disconnects WHERE space_id='{self.space}')
+          WHERE id='{fx_id}';""")
+        self.assertEqual(len([s for s in self.view('a', view='settlements') if s['id'] == fx_id]), 1)
+
+        # After 30 days expired (closed Space) remains fail-closed (OP-03).
+        inv2, space2 = key(), key()
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{inv2}','{self.a}',repeat('e',64));
+          UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{self.b}',accepted_at=now() WHERE id='{inv2}';
+          UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=now(),ended_at=now() WHERE id='{inv2}';
+          INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space2}','{inv2}');
+          INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space2}','{self.a}',1),('{space2}','{self.b}',2);
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at)
+            VALUES ('{space2}','{self.a}',clock_timestamp()-interval '31 days');
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space2}';
+          UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space2}';
+          UPDATE account_platform.couple_spaces SET state='closed' WHERE id='{space2}';
+          UPDATE budget_savings.settlements SET space_id='{space2}' WHERE id='{fx_id}';
+          COMMIT;""")
+        self.assertEqual([s for s in self.view('a', view='settlements') if s['id'] == fx_id], [])
+        self.assertEqual([s for s in self.view('b', view='settlements') if s['id'] == fx_id], [])
+        self.deny(self.money, 'settlement.create_cross_currency', 'b', cmd=fx_cmd, **fx_payload)
+
+        # Deleted partner account remains fail-closed even inside a 30-day window (OP-03).
+        self.query(f"""UPDATE budget_savings.settlements SET space_id='{self.space}' WHERE id='{fx_id}';
+          UPDATE account_platform.accounts SET state='deleted' WHERE id='{self.b}';""")
+        self.assertEqual([s for s in self.view('a', view='settlements') if s['id'] == fx_id], [])

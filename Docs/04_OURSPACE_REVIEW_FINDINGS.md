@@ -1,5 +1,7 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+**Stage 14 · IN_PROGRESS · 14.04 (`REV-0115` VERIFIED_FIXED, `review_recovery_s14` ACCEPT)** · [Kiểm thử](BuildReports/Stage-14-Backup-Restore-Hardening.md) · [Release](BuildReports/Stage-14-Release-Report.md) · [Audit](ReviewFindings/Stage-14-P0-Gap-Audit.md). M03 xác minh REV-0112/0113. REV-0114 verified (14.02). OS-8PR5DA done (14.03 `11b0e276`). 14.04 vá `REV-0115` (`0003_preserve_pre_disconnect_settlements.sql`) và xác minh phục hồi toàn hệ thống cô lập (`OS-3M0F2H` done). Tiếp theo hardening/A11y/M02 E2E (`14.05`).
+
 **Stage 04 · DONE · 04.148** · Source 04.147 đã push và đối chiếu với origin/master tại `6d67fe34ed31efb4d74e4f8399be08deb45d7413`. [Quality #810](https://github.com/MinhQuun/OurSpace/actions/runs/52659498702) lần 1 đạt 9/9 trong 12 phút 04 giây. Ba reviewer chấp nhận implementation M02. Export production vẫn bị chặn.
 
 04.146 · PUSHED `8f6c558bfcc90d8005e16dae2e459a2737ad4154` · HEAD và origin/master trùng. [Quality #809](https://github.com/MinhQuun/OurSpace/actions/runs/52646411414) PASS 9/9 (14m11s). Independent review kết luận `CHANGES_REQUIRED` (`M02-REV-01..06`).
@@ -12,7 +14,7 @@
 
 ## 29/12/2026 · Review đến `1da0ae99`
 
-Đã đối chiếu [105/105 commit từ sau `4217c7a1`](ReviewFindings/History/2026-12-29.md#đối-chiếu-105-commit). Đã sửa cả hai lỗi M03 và [kiểm thử trên dữ liệu mẫu](ReviewFindings/History/2026-12-29.md#os-jngnwx). Cả hai đang chờ review độc lập.
+Đã đối chiếu [105/105 commit từ sau `4217c7a1`](ReviewFindings/History/2026-12-29.md#đối-chiếu-105-commit). Đã sửa cả hai lỗi M03 và [kiểm thử trên dữ liệu mẫu](ReviewFindings/History/2026-12-29.md#os-jngnwx). Đã xác minh độc lập ngày 30/12, xem lịch sử.
 
 - **[REV-0112](ReviewFindings/Stage-07-P0-Gap-Audit.md#rev-0112) · MEDIUM** · Danh sách sắp tới lấy năm cuộc hẹn theo thời điểm thực và hiển thị múi giờ của từng cuộc hẹn có giờ.
 - **[REV-0113](ReviewFindings/Stage-07-P0-Gap-Audit.md#rev-0113) · LOW** · Discover giữ kết quả lọc mới khi yêu cầu chọn ngẫu nhiên trước đó trả lỗi muộn.
@@ -255,7 +257,7 @@ Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) pa
 
 ## Hồ sơ finding hiện hành
 
-Sau bản sửa `OS-JNGNWX`, **113 mục** gồm 107 VERIFIED_FIXED, 6 FIXED_PENDING_REVIEW và 0 OPEN. Bốn mục Stage 04 (REV-0004, REV-0007, REV-0008, REV-0015) giữ nguyên trạng thái. Hai mục Stage 07 (REV-0112, REV-0113) chờ xác minh độc lập.
+Sau bản sửa `OS-JNGNWX`, **114 mục** gồm 110 VERIFIED_FIXED, 4 FIXED_PENDING_REVIEW và 0 OPEN. Bốn mục Stage 04 (REV-0004, REV-0007, REV-0008, REV-0015) giữ nguyên trạng thái. Hai mục Stage 07 đã xác minh. REV-0114 thuộc Stage 14.
 
 | ID | Finding | Stage | Mức độ | Trạng thái | Hồ sơ |
 |---|---|---:|---|---|---|
@@ -370,8 +372,9 @@ Sau bản sửa `OS-JNGNWX`, **113 mục** gồm 107 VERIFIED_FIXED, 6 FIXED_PEN
 | REV-0109 | Ảnh hồ sơ, ngày kỷ niệm và widget chưa theo sát quyền nguồn | Stage 13 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-13-P0-Gap-Audit.md) |
 | REV-0110 | Vòng đời tài khoản khi ngắt kết nối, vô hiệu hóa và yêu cầu xóa | Stage 13 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-13-P0-Gap-Audit.md) |
 | REV-0111 | Thiếu kiểm thử WebKit và kiểm chứng hợp đồng liên module | Stage 13 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-13-P0-Gap-Audit.md) |
-| REV-0112 | Kế hoạch sắp tới có thể bỏ mất cuộc hẹn gần nhất khi khác múi giờ | Stage 07 | MEDIUM | FIXED_PENDING_REVIEW | [Hồ sơ](ReviewFindings/Stage-07-P0-Gap-Audit.md#rev-0112) |
-| REV-0113 | Lỗi từ lần chọn ngẫu nhiên cũ xóa kết quả của bộ lọc mới trên Discover | Stage 07 | LOW | FIXED_PENDING_REVIEW | [Hồ sơ](ReviewFindings/Stage-07-P0-Gap-Audit.md#rev-0113) |
+| REV-0112 | Kế hoạch sắp tới có thể bỏ mất cuộc hẹn gần nhất khi khác múi giờ | Stage 07 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-07-P0-Gap-Audit.md#rev-0112) |
+| REV-0113 | Lỗi từ lần chọn ngẫu nhiên cũ xóa kết quả của bộ lọc mới trên Discover | Stage 07 | LOW | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-07-P0-Gap-Audit.md#rev-0113) |
+| REV-0114 | Báo phục hồi thành công khi mới xác minh manifest | Stage 14 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-14-P0-Gap-Audit.md#rev-0114) |
 
 ## Nhật ký review
 

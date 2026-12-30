@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import {
@@ -10,7 +9,7 @@ import {
   postTrip,
 } from "./fixture";
 
-test("Export, archive, restore privately after loss of Place, purge only the trip document", async ({
+test("Export, archive, restore privately after loss of Place, hide the trip without deleting its document", async ({
   page,
   pair,
 }) => {
@@ -124,7 +123,7 @@ test("Export, archive, restore privately after loss of Place, purge only the tri
     place: { unavailable: true },
   });
   await trash();
-  await expect(row.getByRole("button", { name: "Xóa vĩnh viễn" })).toBeDisabled();
+  await expect(row.getByRole("button", { name: "Ẩn khỏi Thùng rác" })).toBeDisabled();
   await pair.db.query(
     "UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '2 days' WHERE source_id=$1 AND state='trashed'",
     [tripId],
@@ -132,7 +131,7 @@ test("Export, archive, restore privately after loss of Place, purge only the tri
   await page.reload();
   await expect(row.getByRole("button", { name: "Khôi phục" })).toBeDisabled();
   page.once("dialog", (d) => d.accept());
-  await row.getByRole("button", { name: "Xóa vĩnh viễn" }).click();
+  await row.getByRole("button", { name: "Ẩn khỏi Thùng rác" }).click();
   await expect(row).toHaveCount(0);
   expect((await page.request.get(detail)).status()).toBe(403);
   const pending = async () =>
@@ -142,14 +141,14 @@ test("Export, archive, restore privately after loss of Place, purge only the tri
         [object_key],
       )
     ).rowCount;
-  expect(await pending()).toBe(1);
-  execFileSync("python", [
-    "scripts/cleanup_trip_documents.py",
-    process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
-    "--only",
-    object_key,
-  ]);
   expect(await pending()).toBe(0);
+  const retained = await pair.db.query(
+    "SELECT id FROM travel_planner.documents WHERE object_key=$1 AND is_ready",
+    [object_key],
+  );
+  expect(retained.rowCount).toBe(1);
+  await page.reload();
+  await expect(row).toHaveCount(0);
   expect(
     (
       await pair.db.query("SELECT id FROM food_places.places WHERE id=$1", [

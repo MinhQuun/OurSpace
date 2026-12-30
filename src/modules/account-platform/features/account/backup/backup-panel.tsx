@@ -35,12 +35,14 @@ const scopeLabel = (s: string) => {
   }
 };
 
-const statusLabel = (s: string) => {
+const statusLabel = (s: string, backup = false) => {
   switch (s) {
     case "completed":
-      return "Hoàn tất";
+      return backup ? "Đã tạo manifest" : "Hoàn tất";
     case "failed":
       return "Thất bại";
+    case "pending":
+      return backup ? "Chờ tạo manifest" : "Chờ thực thi phục hồi";
     case "pending_approval":
       return "Chờ thành viên còn lại phê duyệt";
     case "approved":
@@ -194,7 +196,7 @@ export default function BackupPanel() {
         kind === "backup"
           ? "Đã tạo manifest sao lưu."
           : scope === "personal"
-            ? "Đã xác minh và hoàn tất phục hồi cá nhân."
+            ? "Đã xác minh manifest. Dữ liệu cá nhân chưa được phục hồi."
             : "Đã tạo yêu cầu phục hồi chờ thành viên còn lại phê duyệt.",
       );
     } catch {
@@ -278,6 +280,8 @@ export default function BackupPanel() {
         <strong>Sao lưu / Phục hồi hệ thống (D31)</strong>. Phục hồi chung và
         toàn hệ thống bắt buộc cả hai thành viên đồng thuận, không một ai có thể
         đơn phương ghi đè dữ liệu chung hay hồi sinh quyền đã thu hồi.
+        Manifest chỉ ghi nhận danh mục và mã kiểm tra. Tạo manifest chưa sao chép
+        dữ liệu hoặc tệp.
       </p>
       {message && (
         <p
@@ -339,7 +343,7 @@ export default function BackupPanel() {
                   onChange={(e) => setRestoreSource(e.target.value)}
                 >
                   {completedBackups.length === 0 ? (
-                    <option value="">Chưa có bản sao lưu hoàn tất</option>
+                    <option value="">Chưa có manifest sao lưu</option>
                   ) : (
                     completedBackups.map((b) => (
                       <option key={b.id} value={b.id}>
@@ -404,7 +408,7 @@ export default function BackupPanel() {
                 {backups.map((job) => (
                   <li key={job.id}>
                     <strong>{scopeLabel(job.scope)}</strong> ·{" "}
-                    {statusLabel(job.status)} · {formatDate(job.created_at)}
+                    {statusLabel(job.status, true)} · {formatDate(job.created_at)}
                     {job.result_ref && (
                       <p style={{ margin: "0.25rem 0", fontSize: "0.875rem" }}>
                         SHA-256: <code>{job.result_ref.slice(0, 16)}…</code>

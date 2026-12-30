@@ -922,13 +922,13 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.mfa_enrollments; RO
           WHERE id='{early_item}';""", self.database)
         early_cmd = str(uuid.uuid4())
         with self.assertRaises(subprocess.CalledProcessError):
-            as_runtime(f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{early_cmd}','{early_item}');")
+            as_runtime(f"SELECT app_internal.hide_trashed_item(repeat('a',64),'{early_cmd}','{early_item}');")
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{early_cmd}';", self.database), '0')
         early_rows = json.loads(as_runtime(f"SELECT coalesce(json_agg(row_to_json(t)),'[]'::json) FROM app_internal.list_trashed_items_with_status(repeat('a',64)) t WHERE t.id='{early_item}';"))
         self.assertEqual(len(early_rows), 1)
         self.assertTrue(early_rows[0]['is_expired'])
         self.assertFalse(early_rows[0]['is_purgeable'])
-        self.assertEqual(as_runtime("SELECT app_internal.purge_expired_trashed_items(repeat('a',64));"), '0')
+        self.assertEqual(as_runtime(f"SELECT app_internal.hide_expired_trashed_items(repeat('a',64),ARRAY['{early_item}']::uuid[]);"), '0')
         self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{early_item}';", self.database), 'trashed')
 
         # 2. Restored ticket cannot be purged; replay is idempotent; non-owner is denied; changed replay fails.
@@ -938,7 +938,7 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.mfa_enrollments; RO
         with self.assertRaises(subprocess.CalledProcessError):
             as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('b',64),'{uuid.uuid4()}','{restore_item}');")
         with self.assertRaises(subprocess.CalledProcessError):
-            as_runtime(f"SELECT app_internal.purge_trashed_item(repeat('b',64),'{uuid.uuid4()}','{restore_item}');")
+            as_runtime(f"SELECT app_internal.hide_trashed_item(repeat('b',64),'{uuid.uuid4()}','{restore_item}');")
         cmd_restore = str(uuid.uuid4())
         self.assertEqual(as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{cmd_restore}','{restore_item}');"), restore_item)
         self.assertEqual(as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{cmd_restore}','{restore_item}');"), restore_item)
@@ -946,7 +946,7 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.mfa_enrollments; RO
             as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{cmd_restore}','{early_item}');")
         purge_restored_cmd = str(uuid.uuid4())
         with self.assertRaises(subprocess.CalledProcessError):
-            as_runtime(f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{purge_restored_cmd}','{restore_item}');")
+            as_runtime(f"SELECT app_internal.hide_trashed_item(repeat('a',64),'{purge_restored_cmd}','{restore_item}');")
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{purge_restored_cmd}';", self.database), '0')
         self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{restore_item}';", self.database), 'restored')
 
@@ -958,8 +958,20 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.mfa_enrollments; RO
         with self.assertRaises(subprocess.CalledProcessError):
             as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{expired_restore_cmd}','{due_item}');")
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{expired_restore_cmd}';", self.database), '0')
-        self.assertEqual(as_runtime(f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{uuid.uuid4()}','{due_item}');"), due_item)
-        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{due_item}';", self.database), 'purged')
+        # Runtime must not have a second path to the old destructive commands.
+        for signature in ('purge_trashed_item(text,uuid,uuid)',
+                          'purge_expired_trashed_items(text)', 'm08_purge_trash(text,uuid,uuid)'):
+            self.assertEqual(as_runtime(
+                f"SELECT has_function_privilege('app_internal.{signature}', 'execute');"), 'f')
+        command = uuid.uuid4()
+        hide = f"SELECT app_internal.hide_trashed_item(repeat('a',64),'{command}','{due_item}');"
+        with self.assertRaises(subprocess.CalledProcessError):
+            as_runtime(hide.replace("'a'", "'b'"))
+        for _ in range(2):
+            self.assertEqual(as_runtime(hide), due_item)
+        self.assertEqual(sql(f"""SELECT count(*) FROM app_internal.audit_events
+            WHERE command_id='{command}' AND action='trash.item.hide';""", self.database), '1')
+        self.assertEqual(sql(f"SELECT state, hidden_at IS NOT NULL FROM account_platform.trashed_items WHERE id='{due_item}';", self.database), 'trashed|t')
 
         # 4. Damaged M04/trip (missing trash_contents) is marked is_purgeable=false, leaves no receipt on rejection,
         #    and is skipped in batch purge while valid expired rows still purge.
@@ -980,11 +992,21 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.mfa_enrollments; RO
         self.assertNotIn(valid_expired, status_by_id)
         bad_trip_cmd = str(uuid.uuid4())
         with self.assertRaises(subprocess.CalledProcessError):
-            as_runtime(f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{bad_trip_cmd}','{bad_trip_trash}');")
+            as_runtime(f"SELECT app_internal.hide_trashed_item(repeat('a',64),'{bad_trip_cmd}','{bad_trip_trash}');")
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{bad_trip_cmd}';", self.database), '0')
-        # Push early_item past 720h too and ensure batch purges valid_expired + early_item while skipping bad_trip_trash.
+        # Only a submitted ID visible and eligible in Trash Center may be hidden.
         sql(f"UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '2 days' WHERE id='{early_item}';", self.database)
-        self.assertEqual(as_runtime("SELECT app_internal.purge_expired_trashed_items(repeat('a',64));"), '2')
-        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{valid_expired}';", self.database), 'purged')
-        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{early_item}';", self.database), 'purged')
+        batch = f"""SELECT app_internal.hide_expired_trashed_items(repeat('a',64),
+            ARRAY['{early_item}', '{valid_expired}', '{bad_trip_trash}']::uuid[]);"""
+        self.assertEqual(as_runtime("SELECT app_internal.hide_expired_trashed_items(repeat('a',64),ARRAY[]::uuid[]);"), '0')
+        self.assertEqual(as_runtime(batch), '1')
+        self.assertEqual(sql(f"SELECT state, hidden_at IS NOT NULL FROM account_platform.trashed_items WHERE id='{valid_expired}';", self.database), 'trashed|f')
+        self.assertEqual(sql(f"SELECT state, hidden_at IS NOT NULL FROM account_platform.trashed_items WHERE id='{early_item}';", self.database), 'trashed|t')
+        self.assertEqual(as_runtime(f"SELECT app_internal.hide_expired_trashed_items(repeat('a',64),ARRAY['{early_item}']::uuid[]);"), '0')
+        for name in ('list_trashed_items', 'list_trashed_items_with_status'):
+            self.assertEqual(as_runtime(
+                f"SELECT count(*) FROM app_internal.{name}(repeat('a',64)) WHERE id='{early_item}';"), '0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.albums WHERE id='{real_album}';", self.database), '1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{uuid.uuid4()}','{early_item}');")
         self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{bad_trip_trash}';", self.database), 'trashed')

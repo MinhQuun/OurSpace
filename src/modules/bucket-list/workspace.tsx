@@ -736,13 +736,13 @@ function Detail({
                 onClick={() => {
                   if (
                     confirm(
-                      "Xóa vĩnh viễn mục này, lịch sử và thành tích đi kèm? Các nguồn liên kết ngoài phân hệ vẫn được giữ nguyên.",
+                      "Ẩn mục này khỏi Thùng rác? Mục này, lịch sử và thành tích vẫn được lưu trên hệ thống.",
                     )
                   )
                     void save({ op: "purge", confirmed: true }, true);
                 }}
               >
-                Xóa vĩnh viễn
+                Ẩn khỏi Thùng rác
               </button>
             )}
           </div>

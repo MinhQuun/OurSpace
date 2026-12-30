@@ -64,17 +64,17 @@ export class TrashService {
     if (!uuid(commandId) || !uuid(itemId))
       throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{ purge_trashed_item: string }>(
-      "SELECT app_internal.purge_trashed_item($1,$2,$3) AS purge_trashed_item",
+      "SELECT app_internal.hide_trashed_item($1,$2,$3) AS purge_trashed_item",
       [hash, commandId, itemId],
     );
     return result.rows[0]?.purge_trashed_item;
   }
 
-  async purgeExpired(session: string): Promise<number> {
+  async purgeExpired(session: string, itemIds: string[]): Promise<number> {
     const hash = digest(session);
     const result = await this.db.query<{ purge_expired_trashed_items: string }>(
-      "SELECT app_internal.purge_expired_trashed_items($1) AS purge_expired_trashed_items",
-      [hash],
+      "SELECT app_internal.hide_expired_trashed_items($1,$2::uuid[]) AS purge_expired_trashed_items",
+      [hash, itemIds],
     );
     return Number(result.rows[0]?.purge_expired_trashed_items ?? "0");
   }

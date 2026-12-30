@@ -183,7 +183,7 @@ export default function PhotobookLibrary() {
     const restoring = action === "restore_archive";
     const trashing = action === "trash";
     const confirmation = trashing
-      ? `Chuyển “${book.title}” vào thùng rác? Bạn có thể khôi phục trong 30 ngày. Sau đó, mục sẽ chờ dọn vĩnh viễn theo chính sách an toàn.`
+      ? `Chuyển “${book.title}” vào thùng rác? Bạn có thể khôi phục trong 30 ngày. Sau thời hạn này, nếu bạn ẩn mục khỏi Thùng rác thì dữ liệu vẫn được lưu.`
       : restoring
         ? `Khôi phục “${book.title}” khỏi mục Đã lưu trữ? Sách sẽ trở lại thư viện.`
         : `Lưu trữ “${book.title}”? Bạn có thể khôi phục sách sau trong mục Đã lưu trữ.`;

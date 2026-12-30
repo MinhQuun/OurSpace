@@ -719,7 +719,7 @@ export class SpecialMomentsService {
 
   async purgeTrash(session: string, input: unknown) {
     if (!record(input) || !uuid(input.commandId) || !uuid(input.trashId)) throw new AuthProviderError("invalid_input");
-    const rows = await this.run<{ id: string }>("SELECT app_internal.m08_purge_trash($1,$2,$3) AS id", [sessionDigest(session), input.commandId, input.trashId]);
+    const rows = await this.run<{ id: string }>("SELECT app_internal.hide_trashed_item($1,$2,$3,'M08') AS id", [sessionDigest(session), input.commandId, input.trashId]);
     return rows[0];
   }
 

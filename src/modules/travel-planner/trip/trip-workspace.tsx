@@ -166,7 +166,7 @@ export function TripWorkspace({ tripId }: Props) {
     if (
       !window.confirm(
         remove
-          ? "Chuyển vào Thùng rác 30 ngày và thu hồi chia sẻ? Khi khôi phục, chuyến đi sẽ ở chế độ riêng tư. Xóa vĩnh viễn sẽ gỡ liên kết và tài liệu của chuyến đi. Ảnh, nhật ký, địa điểm, lượt ghé, sự kiện và chi tiêu gốc vẫn được giữ."
+          ? "Chuyển vào Thùng rác 30 ngày và thu hồi chia sẻ? Khi khôi phục, chuyến đi sẽ ở chế độ riêng tư. Ẩn chuyến đi khỏi Thùng rác vẫn giữ tài liệu và liên kết. Ảnh, nhật ký, địa điểm, lượt ghé, sự kiện và chi tiêu gốc vẫn được giữ."
           : "Xuất JSON theo quyền hiện tại? Bản xuất gồm lịch trình, dịch vụ, danh sách, ngân sách và liên kết được phép xem. Không gồm tệp gốc, tài liệu và mã đặt chỗ.",
       )
     )

@@ -116,7 +116,7 @@ test("S08 · Lưu trữ, thùng rác 30 ngày và khôi phục cảnh báo ngu�
   await expect(
     page.getByRole("note").filter({ hasText: /Giữ ít nhất 30 ngày/ }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Xóa vĩnh viễn" })).toHaveCount(
+  await expect(page.getByRole("button", { name: "Ẩn khỏi Thùng rác" })).toHaveCount(
     0,
   );
   expect(

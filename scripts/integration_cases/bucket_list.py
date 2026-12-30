@@ -606,6 +606,29 @@ class BucketListTests(TravelCase):
         self.assertEqual(self.query(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}' AND revoked_at IS NULL"), '0')
         self.assertEqual(self.query(f"SELECT count(*) FROM media_library.media WHERE id='{media}'"), '1')
 
+    def test_m06_hide_keeps_history_and_denies_detail_and_restore(self):
+        item = self.change('create', kind='wish', title='Hidden wish')
+        self.action('trash', item)
+        version = self.item(item)['version']
+        self.deny(self.action, 'purge', item, confirmed=True)
+        self.query(f"""UPDATE account_platform.trashed_items
+            SET trashed_at=now()-interval '32 days', expires_at=now()-interval '2 days'
+            WHERE source_id='{item}'""")
+        self.deny(self.change, 'purge', 'b', id=item, version=version, confirmed=True)
+        self.deny(self.action, 'purge', item, confirmed=False)
+        command = key()
+        for _ in range(2):
+            self.change('purge', cmd=command, id=item, version=version, confirmed=True)
+        self.assertEqual(self.query(f"""SELECT action FROM app_internal.audit_events
+            WHERE module='M06' AND command_id='{command}'"""), 'trash.item.hide')
+        self.deny(self.item, item)
+        self.deny(self.change, 'restore', id=item, version=version)
+        self.assertNotIn(item, [x['id'] for x in self.items()])
+        self.assertEqual(self.query(f"""SELECT count(*) FROM bucket_list.items i
+            JOIN account_platform.trashed_items t ON t.source_id=i.id
+            WHERE i.id='{item}' AND t.state='trashed' AND t.hidden_at IS NOT NULL
+                AND EXISTS (SELECT FROM bucket_list.history h WHERE h.item_id=i.id)"""), '1')
+
     def test_m06_recovery_search_insights_export_and_restore(self):
         import uuid
         from local_db import compose, sql

@@ -612,7 +612,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     if (!event || trashPending) return;
     const scope = event.recurrence_rule ? "series" : "event";
     const label = scope === "series" ? "chuỗi sự kiện" : "sự kiện";
-    if (!window.confirm(`Chuyển ${label} vào Thùng rác? Có thể khôi phục trong 30 ngày. Khi xóa vĩnh viễn, các liên kết sẽ được gỡ và dữ liệu nguồn vẫn được giữ.`)) return;
+    if (!window.confirm(`Chuyển ${label} vào Thùng rác? Có thể khôi phục trong 30 ngày. Ẩn mục khỏi Thùng rác vẫn giữ liên kết và dữ liệu nguồn.`)) return;
     setTrashPending(true);
     setFeedback("");
     try {

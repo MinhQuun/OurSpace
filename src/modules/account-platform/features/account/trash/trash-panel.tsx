@@ -145,7 +145,7 @@ export default function TrashPanel() {
       kind === "purge" &&
       !pending &&
       !window.confirm(
-        "Xóa vĩnh viễn mục này? Sau khi xử lý, bạn không thể khôi phục từ thùng rác. Với album, ảnh/video gốc vẫn được giữ nguyên.",
+        "Ẩn mục này khỏi Thùng rác? Dữ liệu vẫn được lưu trên hệ thống. Bạn sẽ không thể khôi phục mục này từ Thùng rác.",
       )
     )
       return;
@@ -210,7 +210,7 @@ export default function TrashPanel() {
       setMessage(
         kind === "restore"
           ? "Đã khôi phục nội dung." + warning
-          : "Đã xử lý xóa vĩnh viễn theo quy tắc của phân hệ nguồn.",
+          : "Đã ẩn mục khỏi Thùng rác. Dữ liệu vẫn được lưu trên hệ thống.",
       );
     } catch {
       setFailed(true);
@@ -224,7 +224,10 @@ export default function TrashPanel() {
   }
 
   async function purgeExpired() {
-    if (busy || pending || running.current) return;
+    if (busy || pending || running.current || !expiredIds.length) return;
+    if (!window.confirm(
+      `Ẩn ${expiredIds.length} mục hết hạn khỏi Thùng rác? Dữ liệu vẫn được lưu trên hệ thống.`,
+    )) return;
     running.current = true;
     setBusy(true);
     setMessage("");
@@ -236,7 +239,7 @@ export default function TrashPanel() {
           "Content-Type": "application/json",
           Origin: window.location.origin,
         },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ itemIds: expiredIds }),
       });
       if (response.status === 401) {
         setExpired(true);
@@ -246,7 +249,7 @@ export default function TrashPanel() {
       const data = await response.json();
       if (!Number.isSafeInteger(data.purged) || data.purged < 0)
         throw new Error("invalid cleanup result");
-      setMessage(`Đã dọn ${data.purged} mục đã hết hạn.`);
+      setMessage(`Đã ẩn ${data.purged} mục đã hết hạn. Dữ liệu vẫn được lưu trên hệ thống.`);
       await load(true);
     } catch {
       setFailed(true);
@@ -257,19 +260,20 @@ export default function TrashPanel() {
     }
   }
 
-  const expiredCount = items.filter(
+  // Up to 100 UUIDs fit the 4,000-byte JSON request body.
+  const expiredIds = items.filter(
     (item) =>
       item.is_purgeable === true &&
       !(item.source_module === "M02" && item.source_type === "media"),
-  ).length;
+  ).slice(0, 100).map((item) => item.id);
 
   return (
     <section className="account-card" aria-busy={busy}>
       <h1>Thùng rác</h1>
       <p className="intro">
-        Nội dung bạn xóa được giữ trong 30 ngày trước khi được dọn vĩnh viễn.
-        Khôi phục và xóa vĩnh viễn được áp dụng theo quy tắc của phân hệ nguồn.
-        Với album, ảnh/video gốc và các album khác được giữ nguyên.
+        Bạn có thể khôi phục nội dung trong 30 ngày theo quyền của từng mục.
+        Sau khi hết hạn, bạn có thể ẩn các mục đủ điều kiện khỏi Thùng rác.
+        Dữ liệu vẫn được lưu trên hệ thống.
       </p>
       {message && (
         <p
@@ -303,10 +307,10 @@ export default function TrashPanel() {
             <button
               type="button"
               className="button"
-              disabled={busy || !!pending || expiredCount === 0}
+              disabled={busy || !!pending || expiredIds.length === 0}
               onClick={purgeExpired}
             >
-              Dọn mục hết hạn ({expiredCount})
+              Ẩn mục hết hạn ({expiredIds.length})
             </button>
             <button
               type="button"
@@ -354,10 +358,8 @@ export default function TrashPanel() {
                       {item.source_module === "M04" &&
                         item.source_type === "trip" && (
                           <p>
-                            Khôi phục ở chế độ riêng tư. Xóa vĩnh viễn sẽ xóa
-                            tài liệu chuyến đi và gỡ liên kết. Ảnh, nhật ký, địa
-                            điểm, lượt ghé, sự kiện và chi tiêu gốc vẫn được
-                            giữ.
+                            Khôi phục ở chế độ riêng tư. Ẩn chuyến đi vẫn giữ
+                            tài liệu và liên kết gốc.
                           </p>
                         )}
                       <span style={{ opacity: 0.7, marginLeft: "0.5rem" }}>
@@ -390,7 +392,7 @@ export default function TrashPanel() {
                       disabled={busy || !!pending || !canRequestPurge(item)}
                       onClick={() => mutate("purge", item.id)}
                     >
-                      Xóa vĩnh viễn
+                      Ẩn khỏi Thùng rác
                     </button>
                   </div>
                 </li>

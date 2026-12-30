@@ -1,6 +1,6 @@
 # M03 · Food & Places · kiểm kê P0
 
-**Rà lại ngày 29/12/2026 tại `1da0ae99`** · Tám mục đã xác minh tại mốc 07.13 giữ nguyên kết luận. Hai lỗi phát hiện sau nghiệm thu đã sửa và đang chờ review độc lập gồm [REV-0112 về thứ tự cuộc hẹn](#rev-0112) và [REV-0113 về kết quả lọc trên Discover](#rev-0113).
+**Rà lại ngày 29/12/2026 tại `1da0ae99`** · Tám mục đã xác minh tại mốc 07.13 giữ nguyên kết luận. Hai lỗi phát hiện sau nghiệm thu đã sửa và [xác minh độc lập ngày 30/12](History/2026-12-30.md) gồm [REV-0112 về thứ tự cuộc hẹn](#rev-0112) và [REV-0113 về kết quả lọc trên Discover](#rev-0113).
 
 ## Đối chiếu ngày 24/12/2026
 
@@ -70,7 +70,7 @@ Các ca PostgreSQL và E2E được chạy trên dữ liệu tổng hợp. Final
 
 ## REV-0112
 
-**MEDIUM · FIXED_PENDING_REVIEW · FP-01 · `75f0c2c4`** · Danh sách “Kế hoạch sắp tới” có thể bỏ mất cuộc hẹn gần nhất khi có nhiều múi giờ. Đã kiểm tra tại `1da0ae99`.
+**MEDIUM · VERIFIED_FIXED · FP-01 · `75f0c2c4`** · Danh sách “Kế hoạch sắp tới” có thể bỏ mất cuộc hẹn gần nhất khi có nhiều múi giờ. Đã kiểm tra tại `1da0ae99`.
 
 Trong `db/migrations/0340_food_places_overview.sql` dòng 7–16, `food_places.overview` lọc các cuộc hẹn có giờ theo `e.start_at >= now()`, rồi xếp theo `e.start_local` trước `LIMIT 5`. Dòng 36–37 giữ thứ tự đó khi trả JSON. Biểu mẫu cho chọn múi giờ trong `src/modules/food-places/plans/model.ts` và `plans.tsx`. Thành phần `overview.tsx` dòng 73–82 hiện đúng thứ tự phản hồi và chỉ in giờ địa phương.
 
@@ -89,7 +89,7 @@ Theo thời điểm thực, năm mục đầu là A–E. Sắp theo giờ địa
 
 ## REV-0113
 
-**LOW · FIXED_PENDING_REVIEW · FP-14, FP-15 · `7775e94e`** · Lỗi trả về muộn từ “Chọn ngẫu nhiên” xóa kết quả của bộ lọc mới trên Discover. Đã tái hiện tại `1da0ae99`.
+**LOW · VERIFIED_FIXED · FP-14, FP-15 · `7775e94e`** · Lỗi trả về muộn từ “Chọn ngẫu nhiên” xóa kết quả của bộ lọc mới trên Discover. Đã tái hiện tại `1da0ae99`.
 
 Trong `src/modules/food-places/discover/discover.tsx`, người dùng vẫn có thể gửi bộ lọc ở dòng 129–140 khi đang chờ chọn ngẫu nhiên. Mỗi lần đổi bộ lọc, dòng 57 tăng `generation.current`. Hàm `pick()` kiểm tra giá trị này trước khi nhận kết quả thành công ở dòng 109–112. Nhánh `catch` ở dòng 113–115 luôn gọi `setResult(undefined)` và `setError(...)`, kể cả khi bộ lọc đã đổi.
 

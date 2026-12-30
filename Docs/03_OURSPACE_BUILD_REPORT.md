@@ -1,5 +1,7 @@
 # Our Space — Build Report Index
 
+**Stage 14 · IN_PROGRESS · 14.04 (`OS-3M0F2H`, `REV-0115` VERIFIED_FIXED)** · [Kiểm thử](BuildReports/Stage-14-Backup-Restore-Hardening.md) · [Release](BuildReports/Stage-14-Release-Report.md) · [Audit](ReviewFindings/Stage-14-P0-Gap-Audit.md). M03 xác minh REV-0112/0113. REV-0114 verified (14.02). OS-8PR5DA done (14.03 `11b0e276`). 14.04 vá `REV-0115` (`0003_preserve_pre_disconnect_settlements.sql`), `stage14_system_recovery_drill.mjs` PASS (`ce7c4b13b01f`), `review_recovery_s14` ACCEPT. Tiếp theo hardening/A11y/M02 E2E (`14.05`).
+
 **PostgreSQL · 30/12/2026** · [Mốc khởi tạo và kiểm tra tương đương](BuildReports/Stage-01-Platform-CI.md#sql-baseline) · [Tra 202 bảng theo phân hệ](../db/README.md). Database cũ trước triển khai cần được tách riêng khi dựng local mới.
 
 **Stage 04 · DONE · 04.148** · Source 04.147 đã push và đối chiếu với origin/master tại `6d67fe34ed31efb4d74e4f8399be08deb45d7413`. [Quality #810](https://github.com/MinhQuun/OurSpace/actions/runs/52659498702) lần 1 đạt 9/9 trong 12 phút 04 giây. Ba reviewer chấp nhận implementation M02. Export production vẫn bị chặn.

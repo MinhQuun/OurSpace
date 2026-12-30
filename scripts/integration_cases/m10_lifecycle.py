@@ -117,8 +117,8 @@ COMMIT;""")
         self.assertTrue(rows[0]['is_expired'])
         self.assertFalse(rows[0]['is_purgeable'])
         with self.assertRaises(subprocess.CalledProcessError):
-            self.rt(f"SELECT app_internal.purge_trashed_item('{self.tok_a}','{uuid.uuid4()}','{trash_id}');")
-        self.assertEqual(self.rt(f"SELECT app_internal.purge_expired_trashed_items('{self.tok_a}');"), '0')
+            self.rt(f"SELECT app_internal.hide_trashed_item('{self.tok_a}','{uuid.uuid4()}','{trash_id}');")
+        self.assertEqual(self.rt(f"SELECT app_internal.hide_expired_trashed_items('{self.tok_a}',ARRAY['{trash_id}']::uuid[]);"), '0')
         self.assertEqual(self.q(f"SELECT state FROM account_platform.trashed_items WHERE id='{trash_id}';"), 'trashed')
 
     def test_rev0103_m08_m09_frozen_and_reconnect_space_binding(self):

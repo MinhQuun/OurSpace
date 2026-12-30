@@ -534,7 +534,7 @@ test("Photobook owner can archive, move to Trash, and restore a book", async ({ 
     const trashItem = page.locator("li").filter({ hasText: "Archive from library" });
     await expect(trashItem.getByText("Photobook", { exact: true })).toBeVisible();
     await expect(trashItem.getByRole("button", { name: "Khôi phục" })).toBeEnabled();
-    await expect(trashItem.getByRole("button", { name: "Xóa vĩnh viễn" })).toBeDisabled();
+    await expect(trashItem.getByRole("button", { name: "Ẩn khỏi Thùng rác" })).toBeDisabled();
     const restoredFromTrash = page.waitForResponse((response) =>
       response.url().endsWith("/api/trash/restore") && response.request().method() === "POST",
     );

@@ -127,6 +127,22 @@ test("Storage overview hides Partner private items, and Backup/Restore enforces 
       pageB.getByText(/Đã đủ hai chữ ký \(chờ thực thi cô lập\)/),
     ).toBeVisible();
     await ctxB.close();
+
+    // A verified manifest is not proof that data was restored.
+    await page.getByLabel("Phạm vi sao lưu").selectOption("personal");
+    await page.getByRole("button", { name: "Tạo sao lưu" }).click();
+    await expect(page.getByText("Đã tạo manifest sao lưu.")).toBeVisible();
+    await page.getByLabel("Bản sao lưu nguồn").selectOption({
+      index: 0,
+    });
+    await expect(page.getByLabel("Bản sao lưu nguồn").locator("option:checked")).toContainText("Cá nhân");
+    await page.getByLabel("Phạm vi phục hồi").selectOption("personal");
+    await page.getByRole("button", { name: "Tạo yêu cầu phục hồi" }).click();
+    await expect(
+      page.getByText("Đã xác minh manifest. Dữ liệu cá nhân chưa được phục hồi."),
+    ).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/Chờ thực thi phục hồi · Đã xác minh toàn vẹn/)).toBeVisible();
   } finally {
     await owner.query("ROLLBACK").catch(() => {});
     await owner.end();

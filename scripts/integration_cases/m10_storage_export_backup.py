@@ -129,11 +129,16 @@ COMMIT;""")
         # Partner B MUST NOT restore A's personal backup; scope mismatch MUST fail
         self.rt_fails(f"SELECT app_internal.create_restore_job('{self.tok_b}','{uuid.uuid4()}','personal','{bak_personal}');")
         self.rt_fails(f"SELECT app_internal.create_restore_job('{self.tok_a}','{uuid.uuid4()}','shared','{bak_personal}');")
-        res_personal = self.rt(f"SELECT app_internal.create_restore_job('{self.tok_a}','{uuid.uuid4()}','personal','{bak_personal}');").strip()
+        command = uuid.uuid4()
+        request = f"SELECT app_internal.create_restore_job('{self.tok_a}','{command}','personal','{bak_personal}');"
+        res_personal = self.rt(request).strip()
+        self.assertEqual(self.rt(request).strip(), res_personal)
         self.assertEqual(
-            self.q(f"SELECT status||'|'||integrity_verified::text FROM account_platform.restore_jobs WHERE id='{res_personal}';").strip(),
-            'completed|true',
+            self.q(f"""SELECT status, integrity_verified, completed_at IS NULL
+                FROM account_platform.restore_jobs WHERE id='{res_personal}';""").strip(),
+            'pending|t|t',
         )
+        self.rt_fails(f"SELECT app_internal.approve_restore_job('{self.tok_b}','{uuid.uuid4()}','{res_personal}');")
 
         # Shared/full_system backup manifest contains NO sealed plaintext
         bak_shared = self.rt(f"SELECT app_internal.create_backup_job('{self.tok_a}','{uuid.uuid4()}','full_system');").strip()
