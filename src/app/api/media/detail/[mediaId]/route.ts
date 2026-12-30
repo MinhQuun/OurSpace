@@ -116,7 +116,8 @@ async function handle(
       return json(await auth.media.updateMetadata(session, mediaId, input));
     }
     const media = await auth.media.detail(session, mediaId);
-    return media ? json({ media }) : json({ error: "not_found" }, 404);
+    if (!media) return json({ error: "not_found" }, 404);
+    return json({ media, ...(await auth.media.dependencies(session, mediaId)) });
   } catch (error) {
     const reason =
       error instanceof AuthProviderError

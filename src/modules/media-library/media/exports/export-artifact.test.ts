@@ -21,6 +21,7 @@ describe("MediaExportArtifactService", () => {
       .fn()
       .mockResolvedValueOnce({ rows: [row] })
       .mockResolvedValueOnce({ rows: [row] });
+    query.mockResolvedValueOnce({ rows: [row] });
     const verify = vi.fn(async () => undefined);
     const openReadStream = vi.fn(
       async () =>
@@ -41,7 +42,7 @@ describe("MediaExportArtifactService", () => {
     const first = await reader.read();
     expect(Buffer.from(first.value!).toString()).toBe("zip!");
     await reader.cancel();
-    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(3);
     expect(query.mock.calls[0]?.[1]?.[0]).not.toBe(session);
     expect(verify).toHaveBeenCalledWith(
       {
@@ -68,6 +69,39 @@ describe("MediaExportArtifactService", () => {
     await expect(service.read(session, jobId)).resolves.toBeNull();
     expect(openReadStream).not.toHaveBeenCalled();
   });
+
+  it.each(["revoked", "expired", "changed", "database"])(
+    "cancels an opened stream on a final %s check",
+    async (reason) => {
+      const cancel = vi.fn();
+      let opened = false;
+      const service = new MediaExportArtifactService(
+        {
+          query: async () => {
+            if (!opened) return { rows: [row] };
+            if (reason === "database") throw new Error("offline");
+            if (reason === "revoked") return { rows: [] };
+            return {
+              rows: [reason === "expired"
+                ? { ...row, expires_at: new Date(0) }
+                : { ...row, object_key: "other" }],
+            };
+          },
+        } as never,
+        {
+          verify: async () => undefined,
+          openReadStream: async () => {
+            opened = true;
+            return new ReadableStream({ cancel });
+          },
+        } as never,
+      );
+      const result = service.read(session, jobId);
+      if (reason === "database") await expect(result).rejects.toThrow("offline");
+      else await expect(result).resolves.toBeNull();
+      expect(cancel).toHaveBeenCalledOnce();
+    },
+  );
 
   it("rejects malformed session tokens without querying or reading storage", async () => {
     const query = vi.fn();

@@ -145,7 +145,7 @@ export class MediaExportWorker {
           name: archivePath,
           byteSize: inspected.byteSize,
           checksum: inspected.checksum,
-          open: () => this.storage.openReadStream(location),
+          open: () => this.reopenSource(job, mediaId, source),
         });
         exported.push({
           id: mediaId,
@@ -193,6 +193,7 @@ export class MediaExportWorker {
       } satisfies BinaryLocation;
       artifact = location;
       await this.recordProgress(job, exported.length, skipped);
+      await this.reserveUpload(job, location.object_key);
       location = await this.storage.writeStream(location, archive.stream);
       artifact = location;
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -336,6 +337,7 @@ export class MediaExportWorker {
           sha256: "0".repeat(64),
         };
         artifact = location;
+        await this.reserveUpload(job, location.object_key);
         location = await this.storage.writeStream(location, archive.stream);
         artifact = location;
       }
@@ -505,7 +507,7 @@ export class MediaExportWorker {
             name: archivePath,
             byteSize: inspected.byteSize,
             checksum: inspected.checksum,
-            open: () => this.storage.openReadStream(location),
+            open: () => this.reopenSource(job, item.media_id, source),
           });
           exported.push({
             id: item.media_id,
@@ -555,6 +557,38 @@ export class MediaExportWorker {
         return "unknown";
       }
     }
+  }
+
+  // A crash between PUT and checkpoint must leave a durable cleanup receipt.
+  private async reserveUpload(job: ClaimedJob, objectKey: string) {
+    await this.db.query(
+      "SELECT app_internal.reserve_media_export_upload($1,$2,$3)",
+      [job.job_id, job.lease_token, objectKey],
+    );
+  }
+
+  private async reopenSource(job: ClaimedJob, mediaId: string, source: Source) {
+    const result = await this.db.query<Source>(
+      "SELECT * FROM app_internal.resolve_media_export_source($1,$2,$3)",
+      [job.job_id, job.lease_token, mediaId],
+    );
+    const current = result.rows[0];
+    if (
+      !current ||
+      (job.scope === "album" && !current.album_title) ||
+      current.bucket !== source.bucket ||
+      current.object_key !== source.object_key ||
+      Number(current.byte_size) !== Number(source.byte_size) ||
+      current.sha256 !== source.sha256 ||
+      current.source_variant_id !== source.source_variant_id
+    )
+      throw new Error("Export source unavailable");
+    return this.storage.openReadStream({
+      bucket: current.bucket,
+      object_key: current.object_key,
+      byte_size: Number(current.byte_size),
+      sha256: current.sha256,
+    });
   }
 
   private async recordProgress(

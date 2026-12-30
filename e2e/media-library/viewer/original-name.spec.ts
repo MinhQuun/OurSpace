@@ -114,6 +114,8 @@ test("viewer preserves the original filename independently from editable title",
       ).rows[0].original_name,
     ).toBe("Camera export (2024).png");
 
+    const found = await request.get("/api/media/list?q=Camera%20export", { headers });
+    expect((await found.json()).media.map((item: { id: string }) => item.id)).toEqual([mediaId]);
     const denied = await request.get(`/api/media/detail/${mediaId}`, {
       headers: {
         Origin: "http://127.0.0.1:3103",

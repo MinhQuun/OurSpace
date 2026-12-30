@@ -9,7 +9,7 @@ labels:
   - database
   - reorder
 createdAt: '2026-12-01T09:30:40.740Z'
-updatedAt: '2026-12-01T09:38:41.567Z'
+updatedAt: '2026-12-30T00:26:31.555Z'
 completedAt: '2026-12-01T09:38:41.567Z'
 timeSpent: 0
 ---
@@ -23,11 +23,11 @@ Implement the PostgreSQL aggregate command for manual album order without reveal
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Exact retries succeed once; changed reuse and stale version conflict without changing order, album identity, or media.
-- [ ] #2 Audit/outbox and real PostgreSQL tests prove owner/editor ACL, membership preservation, concurrent membership serialization, and stale denial.
-- [ ] #3 Reorder accepts the exact readable album member set once each; unreadable member positions and identities remain unchanged and are not exposed.
-- [ ] #4 Exact retries succeed once; changed reuse and stale version conflict without changing order, album identity, or media.
-- [ ] #5 Audit/outbox and real PostgreSQL tests prove owner/editor ACL, membership preservation, concurrent membership serialization, and stale denial.
+- [x] #1 Exact retries succeed once; changed reuse and stale version conflict without changing order, album identity, or media.
+- [x] #2 Audit/outbox and real PostgreSQL tests prove owner/editor ACL, membership preservation, concurrent membership serialization, and stale denial.
+- [x] #3 Reorder accepts the exact readable album member set once each; unreadable member positions and identities remain unchanged and are not exposed.
+- [x] #4 Exact retries succeed once; changed reuse and stale version conflict without changing order, album identity, or media.
+- [x] #5 Audit/outbox and real PostgreSQL tests prove owner/editor ACL, membership preservation, concurrent membership serialization, and stale denial.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -40,5 +40,7 @@ Add a security-definer reorder function that calls lock_album_edit, verifies p_v
 
 <!-- SECTION:NOTES:BEGIN -->
 Pushed bb2fdec8de171a5ad8e7dac1d3a9bd364f4b237c; exact origin/master SHA verified. Database command integration PASS 10.011s, migration checksums/provision/runtime EXECUTE verified; lint/typecheck/build PASS. HTTP/UI remain separate follow-up.
+
+Đối chiếu lại media_library_albums.test_m02_album_reorder_preserves_unreadable_slots_and_retries và albums/reorder.spec.ts. Thứ tự album, slot ẩn, handling version, concurrent membership và retry. AC4,5 lặp AC1,2, giữ nguyên lịch sử.
 <!-- SECTION:NOTES:END -->
 

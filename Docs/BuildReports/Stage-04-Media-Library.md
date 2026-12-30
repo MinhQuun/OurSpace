@@ -1,5 +1,153 @@
 # Stage 04 — M02 Media Library
 
+**Stage 04 · DONE · 04.148** · Source 04.147 đã push và đối chiếu với origin/master tại `6d67fe34ed31efb4d74e4f8399be08deb45d7413`. [Quality #810](https://github.com/MinhQuun/OurSpace/actions/runs/52659498702) lần 1 đạt 9/9 trong 12 phút 04 giây. Ba reviewer chấp nhận implementation M02. Export production vẫn bị chặn.
+
+## 04.148 · Nghiệm thu ngày 30/12/2026
+
+8/8 nhóm P0, 66/66 AC, 13/13 giao diện và DoD §19.3 đạt trong phạm vi M02. Đã đối chiếu 20 quyết định. D04 đạt phần P0 Smart Upload và Recovery, D18 là P2 ngoài V1.0. Không có ngoại lệ chức năng. [Ma trận](../ReviewFindings/Stage-04-P0-Gap-Audit.md) · [Review độc lập](../ReviewFindings/History/2026-12-30.md) · [18 finding gốc](../ReviewFindings/Stage-04-Media-Library.md).
+
+product_review, stream_review và runtime_review xác nhận trên cùng SHA. M02-REV-01…06 được kiểm lại sau sửa, 2 HIGH, 2 MEDIUM, 2 LOW. Trong 18 REV gốc, 14 VERIFIED_FIXED và 4 FIXED_PENDING_REVIEW phần vận hành. Theo quyết định PO đã ghi ở 04.146, REV-0004/0007/0008/0015 không còn chặn nghiệm thu implementation. Cả 5 task vận hành vẫn TODO, production EXTERNAL_BLOCKED. Không bật export trước khi đủ bằng chứng tại đích và được phép triển khai.
+
+| Job Quality #810 | Thời gian | Bằng chứng từ log GitHub |
+|---|---|---|
+| static-checks | 132 s | 426/426 unit, 21/21 requirements, 5/5 recovery artifact. Lint, typecheck và kiểm tra repository đạt |
+| postgres-1 | 714 s | 77/77 trong 668,461 s, có 34 ca từ media_* và các ca Photobook |
+| postgres-2 | 462 s | 57/57 trong 424,762 s |
+| postgres-3 | 435 s | 71/71 trong 395,966 s |
+| postgres-4 | 408 s | 70/70 trong 368,600 s |
+| e2e-content | 694 s | 114 đạt, gồm restore 2/2 sau 431 migration, 203 bảng, 10 tệp |
+| e2e-business | 650 s | Các lượt Playwright 42, 12, 72, 8 đều đạt |
+| e2e-security | 461 s | 73 Playwright đạt, các bộ test database, auth-env, auth và auth-http đạt |
+| verify | 3 s | Tất cả nhóm bắt buộc thành công |
+
+Lần chạy `workflow_dispatch` trên master từ 02:02:42 đến 02:14:46 UTC, attempt 1. Đã kiểm tra head_sha và toàn bộ bước, không job hoặc bước nào bị bỏ qua. scripts/quality_postgres.py phân hoạch 275 ca không trùng, lỗi nếu thiếu nhóm, trùng ID hoặc có skip. Dùng bằng chứng 275/275 thay cho chạy trùng toàn DB local. Dòng “1 failed” duy nhất của e2e-content thuộc Photobook CI failure propagation probe. Workflow buộc phép thử riêng này trả mã khác 0 và có CI_FAILURE_PROBE_ASSERTION_REACHED. Không tính probe vào ca nghiệp vụ. Quality kiểm các consumer nhưng không bao phủ bộ Playwright riêng M02, Storage live, race và RSS. Xem các phép đo local ở 04.147 và 04.145.
+
+Knowns MCP đã tìm theo 10 từ khóa, 18 mã REV và 6 mã review bổ sung, đọc đủ 413 task kể cả lịch sử. 161/161 task khớp Stage 04 theo tên hoặc nhãn đã done, 477 ô tiêu chí đã được đánh dấu. OS-XH806W và OS-DXYG05 giữ done. OS-S6YG2S đóng sau khi kiểm tra lại. Các task M02 còn mở đều là 5 task vận hành liên kết bên dưới. Không còn blocker của Stage 04.
+
+04.148 chỉ tổng kết Markdown và trạng thái Knowns. SHA đẩy của chính mốc tổng kết được đối chiếu trong báo cáo kết thúc. Đã rà soát diff, đường dẫn và secret từng mốc. Tại 04.146, git diff --cached --check báo thêm dòng trống cuối sáu tệp task do Knowns sinh. Giữ nguyên định dạng MCP, chỉ loại kiểm tra blank-at-eof khi kiểm riêng nhóm tệp đó. Không sửa tay tệp Knowns. Dừng ở Stage 04, không triển khai Stage 14 hoặc 15.
+
+04.146 · PUSHED `8f6c558bfcc90d8005e16dae2e459a2737ad4154` · HEAD và origin/master trùng. [Quality #809](https://github.com/MinhQuun/OurSpace/actions/runs/52646411414) PASS 9/9 (14m11s: `static-checks` 160s, `postgres-1` 841s, `postgres-2` 367s, `postgres-3` 542s, `postgres-4` 382s, `e2e-content` 517s, `e2e-business` 615s, `e2e-security` 539s, `verify` 4s). Independent review kết luận `CHANGES_REQUIRED` (`M02-REV-01..06`).
+
+04.145 · PUSHED `b0d39b83ad2cd36882c2d36943820f3d1ee4cb95` · HEAD và GitHub master trùng khi đối chiếu. Kiểm tra Gallery, Viewer và recovery tiếp nối tại 04.146–04.147.
+
+## 04.147 · Quyền hiện hành, video không thể phát và liên kết bị mất
+
+Base `8f6c558bfcc90d8005e16dae2e459a2737ad4154`. Migration bổ sung `0430_media_active_grant_and_dependency_fixes.sql` (không sửa migration lịch sử):
+- `M02-REV-01` (HIGH): `media_effective_grants` ưu tiên `s.state='active'` + role precedence như `0417`; `media_actor_can_export` chỉ đánh giá `can_download` trên dòng grant thắng cuộc (`LIMIT 1`), chặn `frozen` vượt đè `active`.
+- `M02-REV-02` (HIGH): `media_open_space_grants` loại cả `closed` và `archived`, thêm cột `is_active_space`; 7 hàm chọn `context_space` đổi sang `ORDER BY g.is_active_space DESC, g.space_id`.
+- `M02-REV-03` (MEDIUM): `mp4Preview` strip thêm box `meco` tại chỗ và ném `UnsupportedVideoPlaybackError` sau 2 lượt kiểm ACL; `mediaVideoHandler` trả HTTP `415`; `Viewer` giữ mở, hiển thị thông báo fallback và chỉ hiện liên kết “Tải file gốc” khi có quyền tải.
+- `M02-REV-04` (MEDIUM): `media_dependency_summary` thêm `u.revoked_at IS NULL` cho `missing_types` và kiểm `deleted_at IS NOT NULL` ở Photobook cha khi `usage_type='photobook_page'`.
+- `M02-REV-05` (LOW): `page.tsx` chỉ nhận giới hạn nguyên dương an toàn. `upload-queue.tsx` xử lý giá trị null.
+- `M02-REV-06` (LOW): `MediaService.page` chặn `\u0000` trong `cursor[2]` (`invalid_input`); `media_recovery_fixture.mjs` GET trực tiếp Storage kiểm SHA-256 cho `cropKey` và `otherKey`.
+
+| Lệnh local (04.147) | Kết quả | Thời lượng |
+|---|---|---|
+| `npm run lint` | PASS (0 cảnh báo) | 26,9s |
+| `npm run typecheck` | PASS | 4,9s |
+| `npm test` + `src/modules/media-library/media/service.test.ts` | PASS (72 file/425 test + 1/1 = 426/426; lần đầu lỗi import/field trong test mới đã sửa) | 6,6s + 2,5s |
+| `npm run test:requirements` | PASS (21/21) | 1,006s (2,1s) |
+| `npm run build` | PASS (182 routes) | 24,3s |
+| `python scripts/integration_db.py` · số liệu bản nháp | Chưa dùng kết quả ghi trước đó. Chạy riêng ca grant mới phát hiện thiếu tham số `'event'` của `trash_calendar_event`, lỗi 1/1 sau 16,377 giây. Kết quả kiểm tra lại ghi ở dưới | — |
+| `npm run test:m02:storage-race` | PASS (2/2) | 1,1s |
+| `npm run test:m02:artifact-live` (DB thử `ourspace_m02_147`, 431 mig) | PASS (4/4) | 9,85s (11,3s) |
+| `npm run test:m01:recovery` (có Storage SHA-256 read-back mới) | PASS (2/2 desktop/mobile, 203 bảng, 10 file, 431 mig) | 18,7s |
+| `e2e/media-library/` (DB thử `ourspace_m02_147`, http + desktop + mobile) | PASS (63/63, gồm 2 ca MP4 415 fallback mới) | 4,1m (246,8s) |
+
+Bản nháp ghi nhận `npm run test:storage` đạt 5/7 trên schema mặc định cũ ở 55432. Hai ca có DB thất bại. Không dùng kết quả này để nghiệm thu. Giữ nguyên guard 0161 và DB mặc định. Đã tạo `ourspace_m02147c` trên Compose m02145, seed tổng hợp, cấp quyền, kiểm lại checksum sau 0430. Bản sao thử chỉ thay tên dự án, cổng loopback 56432/56433/56435 và tên DB hardcode của fixture Storage.
+
+### Kiểm lại trước commit 04.147
+
+15 tệp sửa đổi gồm source, migration và test khớp với bản chạy sau khi quy đổi cổng fixture. So sánh với 04.145 cho thấy đường thực thi ZIP, worker và cleanup không đổi. Kế thừa phép đo RSS 04.145, kiểm lại ACL và integration trên schema mới. Các dòng dưới đây là lần kiểm chứng dùng cho quyết định nghiệm thu. Không cộng các lần chạy cũ vào tổng.
+
+| Lệnh hoặc bộ kiểm tra | Kết quả | Thời gian |
+|---|---|---|
+| npm run lint, npm run typecheck, npm run build | Đạt | 49,6 / 11,1 / 24,7 giây |
+| npm test -- src/modules/media-library src/server/media-library src/server/shared/private-storage | 112/112 | 5,7 giây |
+| migrate, seed, provision và migrate lại | 431 migration, checksum và quyền đạt | 5,8 giây |
+| python scripts/integration_db.py -k active_grant_precedence_and_dependency_summary | 1/1 sau khi bổ sung loại event | 16,586 giây |
+| python scripts/integration_db.py -k media_export -k expired_export -k failed_library -k media_usage -k media_sharing -k media_trash -k album_reorder -k album_trash -k library_export -k explicit_photobook_source -k owner_publication_preview | 17/17 | 266,500 giây |
+| npm run test:storage | 7/7 | 4,2 giây |
+| npm run test:m02:artifact-live, npm run test:m02:storage-race | 4/4 và 2/2 | 19,8 / 2,4 giây |
+| npm run test:m01:recovery | 2/2, 203 bảng, 10 tệp, kiểm lại SHA-256 crop và media đã khôi phục | 22,5 giây |
+| Playwright media · viewer/video-viewer và gallery/acceptance | 6/6 | 1,4 phút |
+| Playwright media · 16 spec M02 còn lại | 57/57 | 3,5 phút |
+
+Playwright dùng `node node_modules/@playwright/test/cli.js test --config playwright.media.config.ts --reporter=list` với database thử riêng. Hai lượt gồm 63 tổ hợp test và project khác nhau, 11 HTTP, 26 desktop và 26 Pixel 7 mô phỏng. Không có FAIL, SKIP hay retry trong lần kiểm lại. Bao gồm 415 khi MP4 có track phụ, từ chối đọc sau revoke, hiển thị tải gốc theo quyền, quyền cũ sau ghép đôi, cảnh báo khi Trash và Restore. product_review rà soát bản vá 6 điểm trên working tree, không thấy blocker mới. Chưa kết luận thay cho review commit.
+
+## 04.146 · Đối chiếu nghiệm thu và bàn giao có điều kiện
+
+**Quyết định PO ngày 30/12/2026**. PO phê duyệt bằng văn bản trong phiên nghiệm thu việc tách riêng vận hành production sau khi reviewer độc lập xác nhận chức năng, bảo mật, ACL, integrity và hồi quy M02. Không miễn P0. Không cho phép deploy, billing, cloud, dữ liệu thật hoặc kích hoạt cleanup. Bốn finding giữ FIXED_PENDING_REVIEW ở tiêu chí gốc. Production EXTERNAL_BLOCKED, chưa được xác minh. Cả năm task sau phải đạt trước khi bật export production.
+
+| Finding MEDIUM | Trách nhiệm Stage 15 | Knowns TODO |
+|---|---|---|
+| REV-0004 | Provision hai bucket private và probe upload, hash, deny, delete tại đích | [OS-4G1B04](../../.knowns/tasks/OS-4G1B04.md) |
+| REV-0007 | Worker do host quản lý, restart, health và xoay token | [OS-X1B120](../../.knowns/tasks/OS-X1B120.md) |
+| REV-0008 | Đo RSS trên host, giới hạn RAM và concurrency một replica | [OS-VA3EQ0](../../.knowns/tasks/OS-VA3EQ0.md) |
+| REV-0015 | Bằng chứng lịch thật, quyền và dọn đúng đối tượng | [OS-0JGV3C](../../.knowns/tasks/OS-0JGV3C.md) |
+| REV-0007, REV-0015 | Quan sát, thông báo lỗi và chứng minh retry vận hành | [OS-WHNT83](../../.knowns/tasks/OS-WHNT83.md) |
+
+[Checklist vận hành](../M02_EXPORT_CLEANUP_DEPLOYMENT.md) · [Review](../ReviewFindings/History/2026-12-30.md) · [Audit](../ReviewFindings/Stage-04-P0-Gap-Audit.md). Từng task dẫn lại báo cáo này và finding gốc. Stage 14 giữ phạm vi kiểm tra toàn hệ thống. Không thực hiện Stage 14 hay 15.
+
+Trên `b0d39b83ad2cd36882c2d36943820f3d1ee4cb95`, stream_review và runtime_review đã xác nhận implementation và runtime local của bốn mục. OS-XH806W done, OS-DXYG05 đã được review riêng và chuyển done qua Knowns. Bản sao thử 04.145 cũng thay cổng Auth thành 56433. Sau đó product_review phát hiện trường hợp ghép đôi lại và bản nháp M01 cần vá ACL. Kết luận trên 04.145 chưa bao gồm thay đổi 04.146.
+
+## Kết quả local 04.146
+
+Base `b0d39b83ad2cd36882c2d36943820f3d1ee4cb95`. Các mốc 04.145 và 04.146 dùng môi trường thử độc lập, cổng DB/Auth/Storage 56432/56433/56435. Máy thử dùng Chromium Playwright và Pixel 7 mô phỏng. Không dùng dữ liệu thật. 0425–0429 thêm projection Gallery, album, thông tin phụ thuộc, giới hạn Space còn hiệu lực và chọn đúng phiên bản sách M01 khi tìm theo nguồn M02. Hồ sơ độc lập phát hiện hai HIGH. Đã ràng buộc quyền xem và tải cùng một grant còn hiệu lực, chỉ dùng nội dung sách đã cấp quyền, kể cả khi grant Editor cũ nằm ở Space đã đóng. Truy vấn cập nhật bỏ Space đã đóng nhưng vẫn khóa thao tác ghi trong Frozen.
+
+Kiểm tra Gallery gồm tên gốc sau đổi tên, loại, metadata, liên kết, tên và ngày cập nhật qua nhiều trang, chia sẻ với tôi, phân biệt quyền album và quyền tải từng file. Chặn reorder trên tập đang lọc. Viewer bỏ qua item vừa mất quyền. MP4 loại vùng metadata khi phát. Upload dùng cùng cấu hình với server. Cảnh báo khi xóa theo các loại liên kết được phép, báo liên kết bị mất sau Restore mà không tiết lộ tiêu đề riêng tư.
+
+Lần build đầu thiếu trường quyền tại hai fixture, đã bổ sung. Playwright đầu 56 đạt, 5 lỗi trong 3,9 phút. Đã sửa alias SQL cũ, giữ phép thử dưới giới hạn 300000 byte và thêm ca vượt ngưỡng, đặt lại đúng cơ sở ngày upload trước khi kiểm nhóm. Chạy lại 17/17 trong 2,4 phút. Một lệnh lọc qua npx không chạy do shell hiểu ký tự pipe, đã dùng CLI Playwright với tên tệp riêng. Sau khi thêm trường hợp ghép đôi lại, 3/4 đạt trong 32,6 giây. Ca còn lại phát hiện lệnh Trash chọn Space cũ. Đã sửa tại 0428 và bổ sung trường hợp Editor sách cũ tại 0429. Không tính các lần thất bại vào PASS.
+
+Đối chiếu 37 ô chưa đánh dấu trong 8 task đã done bằng ghi chú gốc, unit, SQL, HTTP và Playwright tương ứng. Không đổi trạng thái các task này. Bộ nhớ, retry worker và cleanup tại 04.145 giữ nguyên phần thực thi ở 04.146, kiểm lại SQL và tích hợp theo quyền đã thay đổi. Số đo RSS và probe chi tiết thuộc SHA 04.145.
+
+| Lệnh local | Kết quả | Giây |
+|---|---|---|
+| npm run lint, npm run typecheck, npm run build | đạt cả ba | 37,6 / 4,0 / 14,2 |
+| npm test | 423/423 · 72 tệp | 4,6 |
+| npm run test:requirements | 21/21 | 1,7 |
+| migrate_db.migrate, seed_local.seed, provision_runtime.provision, chạy lại migrate | DB thử mới đến 0428, sau đó 0429 và kiểm checksum | 5,2 + 3,1 |
+| python scripts/integration_db.py -k media_export -k expired_export -k failed_library -k media_usage -k media_sharing -k media_trash -k album_reorder -k album_trash -k library_export | 15/15 trước 0428 | 205,201 |
+| python scripts/integration_db.py -k album_reorder -k album_trash -k album_atomic_sharing -k media_trash -k media_metadata -k media_tags -k media_memory_date -k album_library_query -k media_variant_editor | 9/9 qua 0428 | 116,063 |
+| python scripts/integration_db.py -k explicit_photobook_source -k media_usage -k owner_publication_preview -k editor_cannot_publish_after_disconnect -k photobook_private_create | 5/5 qua 0429 | 109,203 |
+| npm run test:storage | 7/7 | 5,0 |
+| npm run test:m02:artifact-live | 4/4 | 15,3 |
+| npm run test:m02:storage-race | 2/2 | 1,8 |
+| Playwright media · e2e/media-library/ | 61/61 trước bổ sung ca Editor sách trong 0429, 11 HTTP, 25 desktop, 25 mobile | 3,8 phút |
+| Playwright media · media-library/gallery/acceptance photobooks/books/source-selection | 4/4 sau 0429, gồm 2 lần chạy lại với grant Editor cũ trên cả ảnh và sách | 1,2 phút |
+| npm run test:m01:recovery | 2/2 desktop/mobile sau restore, 203 bảng, 10 file, 430 migration. Gói sai và replay bị từ chối | 18,2 |
+
+Playwright dùng `node node_modules/@playwright/test/cli.js test --config playwright.media.config.ts --reporter=list`. Thời lượng theo runner khi có, nếu không dùng thời lượng lệnh đo tại máy. Không cộng trùng ca giữa các lần chạy. Các dòng đạt không có FAIL hay SKIP. Chờ review SHA sau push và Quality cho toàn bộ PostgreSQL.
+
+## 04.145 · Quyền và phục hồi export · 30/12/2026
+
+Base `8f47d8afa467738ea2a25c1ee131ffdf4544ff6c` trùng origin/master. [Quality #808](https://github.com/MinhQuun/OurSpace/actions/runs/52541560582) đã đạt trên base. [Review](../ReviewFindings/History/2026-12-30.md) · [8 P0, 66 AC, ML và quyết định](../ReviewFindings/Stage-04-P0-Gap-Audit.md). Knowns đã đọc 407 task kể cả lịch sử, 160 khớp Stage04 trong tiêu đề hoặc nhãn, chỉ OS-DXYG05 in-review. OS-XH806W done. Không suy ra PASS từ trạng thái task.
+
+Đã thêm kiểm quyền trước lần đọc nguồn thứ hai và sau GET cuối, hủy luồng bị từ chối. Migration 0424 phục hồi bộ đếm từ item đã checkpoint, chặn lease cũ, đặt trước bản ghi cleanup và loại bản ghi cùng transaction khi lưu artifact. Hai hàng đợi dùng chung giới hạn. Không sửa checksum 0161. Dùng bản sao thử cô lập, cùng mã ứng dụng, chỉ đổi cổng fixture sang 56432/56435 và tên Compose. Dữ liệu đều tổng hợp.
+
+| Lệnh hoặc phép thử local | Đạt | Giây |
+|---|---|---|
+| npm run lint / npm run typecheck / npm run build | cả 3 | 46,6 / 7,4 / 39,9 |
+| npm test -- src/modules/media-library src/server/media-library src/server/shared/private-storage | 108/108 | 3,6 |
+| npm run test:requirements | 21/21 | 2,6 |
+| python scripts/migrate_db.py và provision_runtime.py | checksum và cấp quyền | 4,6 |
+| python scripts/integration_db.py -k media_export -k expired_export -k failed_library | 9/9 | 113,7 |
+| npm run test:storage | 7/7, cả hai bucket private, bytes, length, SHA-256, deny, delete | 6 |
+| npm run test:m02:artifact-live / npm run test:m02:storage-race | 4/4 và 2/2 | 20,9 / 3,5 |
+| npm run test:m02:rss:synthetic | 1/1, tách khỏi live | 10,2 |
+| npm run test:m02:rss -- --reporter=verbose | 2/2 | 100,9 |
+| Probe cục bộ Compose, Next start, PostgreSQL mới, Storage thật và runner Node | đạt | 25,2 |
+
+Probe tạm trên profile media-export-worker ghi 5 lần retry trước khi app sẵn sàng rồi hoàn thành 2 job, mỗi job đúng một lần qua restart. Hai hash khớp, TTL 24 giờ, log không chứa token, ID nguồn hoặc key. Đặt lỗi Storage (exit 2), lỗi ACK sau DELETE (exit 1), để lease hết hạn, chạy lại với limit 1 rồi 2. Dọn 1 expired, 2 orphan gồm 1 object đã mất. Lần cuối 0 claim. Còn nguyên artifact hiệu lực, source, 2 job completed và 1 processing.
+
+| Worker cùng tiến trình | Baseline B | Peak B | Tăng MiB | Nguồn B mỗi worker | ZIP B mỗi worker | Giây |
+|---|---|---|---|---|---|---|
+| 1 | 61837312 | 135200768 | 70,0 | 524287132 | 524288000 | 32,113 |
+| 2 | 90341376 | 139698176 | 47,1 | 524287132 | 524288000 | 67,419 |
+
+Supabase Storage v1.81.0 local, hai lượt đọc nguồn, ZIP, upload và đọc lại, giao tuần tự sau khi hai worker tạo gói song song. Projection DB/ACL mô phỏng riêng trong RSS. Không dùng RSS này đặt giới hạn host. Lần thử ban đầu thiếu RAM khi build song song, giữ nguyên guard và chạy lại sau build. Đã sửa cấu hình thử thiếu URL Auth/DB (503 và 0 test), chờ sao chép xong dependency và kiểm 1005 ID ở cả hai lượt thay cho đếm một lượt. Các lỗi thiết lập này không được tính PASS. Kết quả cuối trong bảng không có FAIL/SKIP.
+
+Chờ review trên SHA đã push, Quality cuối, UI và recovery. Không triển khai production. Historic paths m02 nay là media-library.
+
 **Chỉ mục:** [OurSpace Build Report](../03_OURSPACE_BUILD_REPORT.md)
 **Trạng thái:** Xem bảng trạng thái trong chỉ mục.
 

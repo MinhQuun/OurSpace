@@ -212,7 +212,10 @@ async function cleanupOrphanParts(pool, storage, token, limit) {
 
 async function runPass(pool, storage, token, limit) {
   const expired = await cleanupExpiredArtifacts(pool, storage, token, limit);
-  const orphanParts = await cleanupOrphanParts(pool, storage, token, limit);
+  const remaining = limit - expired.claimed;
+  const orphanParts = remaining > 0
+    ? await cleanupOrphanParts(pool, storage, token, remaining)
+    : { claimed: 0, removed: 0, failed: 0 };
   const summary = {
     expiredArtifacts: expired,
     orphanParts,

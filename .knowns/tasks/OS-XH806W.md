@@ -10,7 +10,7 @@ labels:
   - p0
   - authorization
 createdAt: '2026-12-01T23:58:26.811Z'
-updatedAt: '2026-12-05T00:12:55.077Z'
+updatedAt: '2026-12-30T02:17:06.208Z'
 completedAt: '2026-12-03T05:16:54.857Z'
 timeSpent: 105519
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -82,5 +82,9 @@ REV-0010 storage race evidence pushed in 72bdff539f9dc9e85882a4d511248234f5b2c33
 2026-12-04 REV-0005 verification: migration 0193 and runtime allowlisting now queue uncommitted media-export objects for bounded orphan cleanup when a worker loses its lease after upload. Both standard and library export paths use this fence. Worker/finalization Vitest passed 14/14. A temporary database applied all 194 migrations and verified the 120-second progress renewal, no early second-worker claim, reclaim after expiry with a new lease, stale completion rejection, and orphan cleanup claim/finish. The Docker-backed Python harness could not start because Docker Compose execution was unavailable; the equivalent SQL sequence passed directly on the disposable database. The broader M02 task remains done; REV-0004/0007/0008/0015 deployment/runtime evidence remains separate.
 
 2026-12-05 revalidation: `npm run test:db` passed 77/77, including `test_m02_media_export_stale_upload_is_reclaimed_and_queued_for_cleanup` after correcting role cleanup ordering. This verifies the migration 0193 lease-reclaim/orphan-cleanup path on a fresh randomized PostgreSQL database.
+
+04.145 · Review 8f47d8af phát hiện phần tiến độ library chưa checkpoint có thể bị đếm hai lần sau crash và khoảng trống cleanup khi upload xong nhưng worker dừng. Kế hoạch bổ sung migration phục hồi theo media_export_items, đặt trước biên nhận cleanup, bảo vệ artifact có tham chiếu, một giới hạn chung và thử lại trên DB/Storage cô lập. Giữ lịch sử task cha, không thay tiêu chí production.
+
+04.148 · Nghiệm thu implementation M02 trên 6d67fe34ed31efb4d74e4f8399be08deb45d7413. runtime_review xác nhận lại REV-0007 và REV-0015, stream_review xác nhận REV-0004 và REV-0008. Worker, quyền khi giao file, lease, retry và cleanup đạt local. Giữ lịch sử done của task cha. Quality #810 attempt 1 đạt 9/9, 275/275 PostgreSQL, 426 unit, 21 requirements. https://github.com/MinhQuun/OurSpace/actions/runs/52659498702 . Theo PO ngày 30/12/2026, phần production EXTERNAL_BLOCKED thuộc OS-4G1B04, OS-X1B120, OS-VA3EQ0, OS-0JGV3C và OS-WHNT83. Chặn bật export đến khi xác minh đủ cả năm. Xem Docs/BuildReports/Stage-04-Media-Library.md.
 <!-- SECTION:NOTES:END -->
 

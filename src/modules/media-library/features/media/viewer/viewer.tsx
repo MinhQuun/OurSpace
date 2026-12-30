@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./viewer.module.css";
 import FavoriteControl from "./favorite-control";
 import AlbumMembership from "../albums/membership";
+import { describeUsage } from "./usage";
 import MetadataEditor, { type MediaDetail } from "./metadata-editor";
 import ImageEditor from "./image-editor";
 import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
@@ -14,6 +15,7 @@ export type ViewerItem = {
   mimeType: string;
   byteSize: number;
   createdAt: string;
+  capturedAt?: string | null;
 };
 
 function ImageView({
@@ -29,6 +31,7 @@ function ImageView({
   updated: (item: ViewerItem, favorited?: boolean) => void;
   dirtyChanged: (dirty: boolean) => void;
 }) {
+  const [related, setRelated] = useState("");
   const drafts = useRef({
     metadata: false,
     favorite: false,
@@ -98,6 +101,7 @@ function ImageView({
         }
         if (!metadata.ok) throw new Error();
         const current = await metadata.json();
+        setRelated(describeUsage(current.usageTypes ?? []));
         if (isVideo) setDetail(current.media);
         const canPlay = ["video/mp4", "video/webm"].includes(item.mimeType);
         if (isVideo && !canPlay) {
@@ -118,6 +122,13 @@ function ImageView({
           },
         );
         if (controller.signal.aborted) return;
+        if (isVideo && response.status === 415) {
+          setDetail(current.media);
+          setError(
+            "Trình duyệt hoặc lớp bảo vệ phát trực tiếp chưa hỗ trợ phát video này. Hãy tải file gốc nếu bạn có quyền.",
+          );
+          return;
+        }
         if ([401, 403, 404].includes(response.status)) {
           denied();
           return;
@@ -323,8 +334,10 @@ function ImageView({
                 "Chưa đặt"
               )}
             </p>
+            {related && <p>Kỷ niệm liên quan · {related}</p>}
+            {item.capturedAt && <p>Ngày chụp · {item.capturedAt}</p>}
             <p>
-              Đang xem bản preview WebP. File gốc: {detail.mimeType} ·{" "}
+              {isVideo ? "Video" : "Bản xem trước"} · File gốc: {detail.mimeType} ·{" "}
               {detail.byteSize.toLocaleString("vi-VN")} byte.
             </p>
             <p>
@@ -503,9 +516,28 @@ export default function Viewer({
       window.history.back();
     else close();
   };
-  const move = (step: number) => {
-    const next = items[index + step];
-    if (next && mayLeave()) select(next.id);
+  const move = async (step: number) => {
+    if (!items[index + step] || !mayLeave()) return;
+    checkRequest.current?.abort();
+    const controller = new AbortController();
+    checkRequest.current = controller;
+    try {
+      for (let i = index + step; items[i]; i += step) {
+        const response = await fetch(`/api/media/detail/${items[i].id}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (response.status === 401) return denied();
+        if ([403, 404].includes(response.status)) continue;
+        if (!response.ok) throw new Error();
+        select(items[i].id);
+        return;
+      }
+      setFullscreenError("Không còn media có thể xem theo hướng này.");
+    } catch {
+      if (!controller.signal.aborted) setFullscreenError("Chưa thể kiểm tra quyền xem. Hãy thử lại.");
+    }
   };
   return (
     <dialog

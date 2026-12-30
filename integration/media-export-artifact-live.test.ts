@@ -250,10 +250,22 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
       }
       expect(new Set(deliveredIds)).toEqual(new Set(mediaIds.slice(0, 5)));
 
-      await ownerPool.query(
-        "UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL",
-        [grantIds],
-      );
+      class RevokeOnOpen extends PrivateStorage {
+        override async openReadStream(...args: Parameters<PrivateStorage["openReadStream"]>) {
+          const stream = await super.openReadStream(...args);
+          await ownerPool.query(
+            "UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL",
+            [grantIds],
+          );
+          return stream;
+        }
+      }
+      const revoking = new RevokeOnOpen(storageUrl.origin, async () => localStorageCredential(), 10 * 1024 * 1024);
+      // Exercise the real integrity pass without revoking until the delivery GET.
+      revoking.verify = storage.verify.bind(storage);
+      const raced = await createHandler(revoking)(request(1), jobId!);
+      expect(raced.status).toBe(404);
+      expect(await raced.json()).toEqual({ error: "not_found" });
       for (const part of parts.rows) {
         const denied = await createHandler(storage)(request(part.part_number), jobId!);
         expect(denied.status).toBe(404);

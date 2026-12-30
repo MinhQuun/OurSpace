@@ -16,6 +16,7 @@ export default defineConfig({
       name: "desktop",
       testMatch: [
         "media-library/albums/library.spec.ts",
+        "media-library/gallery/acceptance.spec.ts",
         "media-library/albums/sharing.spec.ts",
         "media-library/albums/reorder.spec.ts",
         "media-library/albums/trash-bulk.spec.ts",
@@ -57,6 +58,7 @@ export default defineConfig({
       name: "mobile",
       testMatch: [
         "media-library/albums/library.spec.ts",
+        "media-library/gallery/acceptance.spec.ts",
         "media-library/albums/sharing.spec.ts",
         "media-library/albums/reorder.spec.ts",
         "media-library/albums/trash-bulk.spec.ts",

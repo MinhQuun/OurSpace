@@ -16,6 +16,7 @@ import {
   timezones,
   defaultPreferences,
 } from "@/modules/account-platform/profile/preferences";
+import { describeUsage } from "../viewer/usage";
 import UploaderFilter from "./uploader-filter";
 import AlbumFilter from "../albums/filter";
 import AlbumCreate from "../albums/create";
@@ -29,11 +30,14 @@ type Media = {
   mimeType: string;
   byteSize: number;
   createdAt: string;
+  capturedAt?: string | null;
+  accessRole?: string;
+  canDownload?: boolean;
   timelineDate?: string | null;
   timelineMissing?: boolean;
 };
 type TimelineGrouping = "day" | "month" | "year";
-type TimelineSortBasis = "memory" | "captured" | "uploaded";
+type TimelineSortBasis = "memory" | "captured" | "uploaded" | "name" | "updated";
 type TimelineGroup = { key: string; label: string; items: Media[] };
 
 function groupByUploadDate(
@@ -192,6 +196,7 @@ export default function Gallery() {
     Record<string, PendingTagBatch>
   >({});
   const [grouping, setGrouping] = useState<TimelineGrouping>("day");
+  const [shared, setShared] = useState(false);
   const [sortBy, setSortBy] = useState<TimelineSortBasis>("uploaded");
   const [favorites, setFavorites] = useState(false);
   const [type, setType] = useState("");
@@ -243,7 +248,7 @@ export default function Gallery() {
         else pendingFavoriteRemovals.current.add(item.id);
       }
       setItems((previous) =>
-        previous.map((old) => (old.id === item.id ? item : old)),
+        previous.map((old) => (old.id === item.id ? { ...old, ...item } : old)),
       );
     },
     [favorites],
@@ -257,7 +262,9 @@ export default function Gallery() {
     () =>
       album
         ? [{ key: "album-order", label: "Thứ tự riêng của album", items }]
-        : groupByUploadDate(items, grouping, timelineSortBy),
+        : timelineSortBy === "name"
+          ? [{ key: "name", label: "Theo tên", items }]
+          : groupByUploadDate(items, grouping, timelineSortBy),
     [album, items, grouping, timelineSortBy],
   );
   const request = useRef<AbortController | null>(null);
@@ -288,6 +295,7 @@ export default function Gallery() {
       try {
         const query = new URLSearchParams();
         query.set("sortBy", album ? "album" : sortBy);
+        if (shared) query.set("shared", "true");
         if (after) query.set("after", after);
         if (favorites) query.set("favorites", "true");
         if (filters.text) query.set("q", filters.text);
@@ -348,12 +356,13 @@ export default function Gallery() {
         if (!controller.signal.aborted) setBusy(false);
       }
     },
-    [favorites, filters, type, uploader, album, sortBy, preferences.timezone],
+    [favorites, shared, filters, type, uploader, album, sortBy, preferences.timezone],
   );
   const albumOrderEnabled =
     !!album &&
     albumOrderAccess?.canEdit === true &&
     !favorites &&
+    !shared &&
     !type &&
     !uploader &&
     !filters.text &&
@@ -372,6 +381,7 @@ export default function Gallery() {
     !!album &&
     albumOrderAccess?.canEdit === true &&
     (favorites ||
+      shared ||
       !!type ||
       !!uploader ||
       !!filters.text ||
@@ -547,6 +557,7 @@ export default function Gallery() {
       for (;;) {
         const query = new URLSearchParams();
         query.set("sortBy", album ? "album" : sortBy);
+        if (shared) query.set("shared", "true");
         if (after) query.set("after", after);
         if (favorites) query.set("favorites", "true");
         if (filters.text) query.set("q", filters.text);
@@ -607,6 +618,7 @@ export default function Gallery() {
     filters,
     items.length,
     preferences.timezone,
+    shared,
     sortBy,
     type,
     uploader,
@@ -702,8 +714,15 @@ export default function Gallery() {
             });
             if (!response.ok) throw new Error("media unavailable");
             const data = (await response.json()) as {
-              media: { version: string };
+              media: { version: string; title: string };
+              usageTypes: string[];
             };
+            if (data.usageTypes.length && !window.confirm(
+              `“${data.media.title}” đang dùng trong ${describeUsage(data.usageTypes)}. Chuyển vào Thùng rác sẽ làm mất quyền xem ảnh ở đó. Nội dung liên kết vẫn được giữ. Tiếp tục?`,
+            )) {
+              failures.add(mediaId);
+              continue;
+            }
             command = {
               commandId: crypto.randomUUID(),
               version: data.media.version,
@@ -1157,6 +1176,7 @@ export default function Gallery() {
       capturedTo: "",
       zone: preferences.timezone,
     });
+    setShared(false);
     setFavorites(false);
     setType("");
     setUploader("");
@@ -1539,6 +1559,7 @@ export default function Gallery() {
                 capturedTo: "",
                 zone: preferences.timezone,
               });
+              setShared(false);
               setFavorites(false);
               setType("");
               setUploader("");
@@ -1631,6 +1652,8 @@ export default function Gallery() {
         >
           {album && <option value="album">Thứ tự riêng của album</option>}
           <option value="memory">Ngày kỷ niệm</option>
+          <option value="name">Tên A–Z</option>
+          <option value="updated">Ngày cập nhật</option>
           <option value="captured">Ngày chụp</option>
           <option value="uploaded">Ngày tải lên</option>
         </select>
@@ -1649,6 +1672,11 @@ export default function Gallery() {
           <option value="month">Tháng</option>
           <option value="year">Năm</option>
         </select>
+      </label>
+      <label>
+        <input type="checkbox" checked={shared} disabled={!!selected || batchBusy || albumActionLocked}
+          onChange={(event) => setShared(event.target.checked)} />
+        Được chia sẻ với tôi
       </label>
       <label>
         Hiển thị
@@ -2044,6 +2072,12 @@ export default function Gallery() {
                     <Preview item={item} />
                   </button>
                   <h2>{item.title}</h2>
+                  {item.accessRole && item.accessRole !== "owner" && (
+                    <p>
+                      {item.accessRole === "editor" ? "Được sửa" : item.accessRole === "commenter" ? "Được bình luận" : "Được xem"}
+                      {item.canDownload ? " · Được tải bản gốc" : " · Không được tải bản gốc"}
+                    </p>
+                  )}
                   <p>
                     {item.mimeType} · {item.byteSize.toLocaleString("vi-VN")}{" "}
                     byte

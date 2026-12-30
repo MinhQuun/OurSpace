@@ -60,7 +60,11 @@ function declaredMime(file: File) {
   const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
   return extensionMime[extension] ?? file.type;
 }
-export default function UploadQueue() {
+export default function UploadQueue({
+  maxBytes = null,
+}: {
+  maxBytes?: number | null;
+}) {
   const [items, setItems] = useState<Item[]>([]),
     [busy, setBusy] = useState(false),
     [signedOut, setSignedOut] = useState(false),
@@ -122,6 +126,13 @@ export default function UploadQueue() {
       request.send(item.file);
     });
   }
+  function enqueue(files: FileList | null) {
+    if (running.current) return;
+    for (const file of Array.from(files ?? []))
+      queue.current.push({ id: crypto.randomUUID(), file, state: "queued", progress: 0 });
+    publish();
+  }
+
   async function run(only?: string) {
     if (running.current) return;
     running.current = true;
@@ -161,6 +172,8 @@ export default function UploadQueue() {
             }
           }
           if (!item.uploadId) {
+            if (maxBytes !== null && item.file.size > maxBytes)
+              throw new UploadError(413);
             const buffer = await item.file.arrayBuffer();
             const sha256 = Array.from(
               new Uint8Array(await crypto.subtle.digest("SHA-256", buffer)),
@@ -214,7 +227,9 @@ export default function UploadQueue() {
             status === 400
               ? "File không hợp lệ hoặc định dạng chưa được hỗ trợ."
               : status === 413
-                ? "File vượt giới hạn tải lên."
+                ? maxBytes !== null
+                  ? `File vượt giới hạn tải lên ${maxBytes.toLocaleString("vi-VN")} byte.`
+                  : "File vượt giới hạn kích thước tải lên."
                 : status === 429
                   ? "Đã đạt giới hạn yêu cầu. Hãy thử lại sau."
                   : "Không thể hoàn tất. Thử lại sẽ kiểm tra bản đã lưu trước.";
@@ -359,23 +374,21 @@ export default function UploadQueue() {
           publish();
         }}
       />
-      <label>
-        Chọn ảnh hoặc video
+      <label
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          if (!busy) enqueue(event.dataTransfer.files);
+        }}
+      >
+        Chọn ảnh hoặc video, hoặc kéo thả vào đây
         <input
           type="file"
           multiple
           accept="image/jpeg,image/png,image/webp,image/heic,video/mp4,video/quicktime,.heic,.mp4,.mov"
           disabled={busy}
           onChange={(event) => {
-            queue.current.push(
-              ...Array.from(event.target.files ?? []).map((file) => ({
-                id: crypto.randomUUID(),
-                file,
-                state: "queued" as const,
-                progress: 0,
-              })),
-            );
-            publish();
+            enqueue(event.target.files);
             event.target.value = "";
           }}
         />

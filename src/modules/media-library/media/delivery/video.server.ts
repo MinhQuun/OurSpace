@@ -1,4 +1,8 @@
 import "server-only";
+import {
+  UnsupportedVideoPlaybackError,
+  mp4Preview,
+} from "../videos/validate-video";
 import { createHash } from "node:crypto";
 import type { createDatabase } from "@/server/shared/database.server";
 import type { PrivateStorage } from "@/server/shared/private-storage.server";
@@ -79,6 +83,14 @@ export class MediaVideoService {
     const current = await resolve();
     if (!current || JSON.stringify(source) !== JSON.stringify(current))
       return null;
-    return { bytes, mimeType: source.mime_type as MediaVideo["mimeType"] };
+    try {
+      return {
+        bytes: source.mime_type === "video/mp4" ? mp4Preview(bytes) : bytes,
+        mimeType: source.mime_type as MediaVideo["mimeType"],
+      };
+    } catch (error) {
+      if (error instanceof UnsupportedVideoPlaybackError) throw error;
+      throw new UnsupportedVideoPlaybackError();
+    }
   }
 }

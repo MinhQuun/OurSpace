@@ -133,22 +133,30 @@ test("transport rejects unsafe configuration without exposing credentials", () =
   }
 });
 
-test("private export artifact bucket accepts verified writes and cleanup", async () => {
+test.each(["media", "media-exports"])("private %s bucket enforces access and cleanup", async (name) => {
   const headers = { Authorization: `Bearer ${credential()}` };
-  const bucket = await fetch(`${base}/bucket/media-exports`, { headers });
+  const bucket = await fetch(`${base}/bucket/${name}`, { headers });
   expect(bucket.status).toBe(200);
   expect((await bucket.json()).public).toBe(false);
   const bytes = Buffer.from("synthetic private export artifact");
   const location = {
-    bucket: "media-exports",
+    bucket: name,
     object_key: randomUUID(),
     byte_size: bytes.byteLength,
     sha256: createHash("sha256").update(bytes).digest("hex"),
   };
   const storage = new PrivateStorage(base, async () => credential(), 1024);
   await storage.write(location, bytes);
-  expect(await storage.read(location)).toEqual(bytes);
-  await storage.remove(location);
+  try {
+    const actual = await storage.read(location);
+    expect(actual).toEqual(bytes);
+    expect(actual.byteLength).toBe(location.byte_size);
+    expect(createHash("sha256").update(actual).digest("hex")).toBe(location.sha256);
+    const denied = new PrivateStorage(base, async () => credential("authenticated"), 1024);
+    await expect(denied.read(location)).rejects.toThrow(StorageObjectUnavailableError);
+  } finally {
+    await storage.remove(location);
+  }
   await expect(storage.read(location)).rejects.toThrow(StorageObjectUnavailableError);
 });
 

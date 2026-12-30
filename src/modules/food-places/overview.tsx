@@ -13,6 +13,7 @@ type Overview = {
     calendar: {
       startDate: string;
       startLocal: string | null;
+      timeZone: string | null;
       isAllDay: boolean;
     };
   }[];
@@ -78,7 +79,7 @@ export function PlacesOverview() {
                 ·{" "}
                 {p.calendar.isAllDay
                   ? p.calendar.startDate
-                  : p.calendar.startLocal?.replace("T", " ").slice(0, 16)}
+                  : `${p.calendar.startLocal?.replace("T", " ").slice(0, 16)} (${p.calendar.timeZone})`}
               </p>
             ))}
           </section>

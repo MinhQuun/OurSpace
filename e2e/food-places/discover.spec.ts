@@ -1,4 +1,47 @@
-import { test, expect, write, button } from "./fixture";
+import { test, expect, write, button, create } from "./fixture";
+
+test("A late picker failure cannot clear a newer filtered result", async ({
+  page,
+  pair: { other },
+}) => {
+  await create(page, "Hồ sen");
+  await create(page, "Vườn yên");
+  await page.goto("/places/discover");
+  await expect(page.getByText("2 địa điểm phù hợp")).toBeVisible();
+  const picker = button(page, "Chọn ngẫu nhiên");
+  let release!: () => void;
+  const stale = new Promise<void>((resolve) => { release = resolve; });
+  const seeded = /\/api\/places\?[^#]*\bseed=/;
+  await page.route(seeded, async (route) => {
+    await stale;
+    await route.fulfill({ status: 503, json: { error: "unavailable" } });
+  }, { times: 1 });
+  const started = page.waitForRequest(seeded);
+  await picker.click();
+  await started;
+  const failed = page.waitForResponse(seeded);
+  try {
+    await page.getByLabel("Từ khóa").fill("Vườn");
+    await button(page, "Lọc địa điểm").click();
+    await expect(page.getByText("1 địa điểm phù hợp")).toBeVisible();
+    await expect(picker).toBeEnabled();
+  } finally {
+    release();
+  }
+  const late = await failed;
+  expect(late.status()).toBe(503);
+  await late.finished();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText("1 địa điểm phù hợp")).toBeVisible();
+  await picker.click();
+  await expect(page.getByRole("heading", { name: "Đã chọn · Vườn yên" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText("1 địa điểm phù hợp")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Vườn yên" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Hồ sen" })).toHaveCount(0);
+  await other.goto("/places/discover");
+  await expect(other.getByText("0 địa điểm phù hợp")).toBeVisible();
+});
 
 test("Discovery combines filters, picks from the visible pool and counts visible visits", async ({
   page,

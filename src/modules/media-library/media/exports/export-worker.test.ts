@@ -66,6 +66,30 @@ describe("MediaExportWorker finalization recovery", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.unstubAllGlobals());
 
+  it("does not reopen a revoked source during ZIP assembly", async () => {
+    const bytes = Buffer.from("photo");
+    let checks = 0;
+    const query = async (sql: string) => {
+      if (sql.includes("claim_media_export_job"))
+        return { rows: [{ scope: "selection", media_ids: ["photo"] }] };
+      if (sql.includes("resolve_media_export_source"))
+        return { rows: ++checks === 1 ? [withDigest(
+          { bucket: "media", object_key: "photo", byte_size: bytes.length }, bytes,
+        )] : [] };
+      return { rows: [{ record_media_export_progress: true, fail_media_export_job: true }] };
+    };
+    const openReadStream = vi.fn(async () => readableBytes(bytes));
+    const storage = {
+      openReadStream,
+      writeStream: async (_: unknown, stream: ReadableStream<Uint8Array>) => collectStream(stream),
+      remove: async () => undefined,
+    };
+    const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
+    await expect(worker.processNext()).resolves.toBe("failed");
+    expect(checks).toBe(2);
+    expect(openReadStream).toHaveBeenCalledOnce();
+  });
+
   it("keeps the uploaded artifact when completion committed but its response was lost", async () => {
     const sourceBytes = Buffer.from("image");
     const objects = new Map<string, Buffer>();
@@ -820,11 +844,11 @@ describe("MediaExportWorker finalization recovery", () => {
         statement.includes("list_media_export_snapshot_page"),
       ).length,
     ).toBeGreaterThan(1);
-    expect(
-      query.mock.calls.filter(([statement]) =>
-        statement.includes("resolve_media_export_source"),
-      ),
-    ).toHaveLength(1005);
+    const resolved = query.mock.calls
+      .filter(([statement]) => statement.includes("resolve_media_export_source"))
+      .map(([, values]) => values?.[2]);
+    // Each of the 1005 distinct IDs must be authorized on both passes.
+    expect(resolved.sort()).toEqual([...mediaIds, ...mediaIds].sort());
   });
 
   it("fails a library job and keeps a rejected uploaded part in the durable cleanup queue", async () => {

@@ -100,7 +100,7 @@ test("Gallery filters by captured local date without fabricating missing dates",
     await expect(groups).toHaveCount(2);
     const sortResults = await page.evaluate(async () => {
       const results: Record<string, { ids: string[]; missing: boolean[] }> = {};
-      for (const sortBy of ["memory", "captured", "uploaded"]) {
+      for (const sortBy of ["memory", "captured", "uploaded", "name", "updated"]) {
         const first = await fetch(
           `/api/media/list?sortBy=${sortBy}&timezone=Asia%2FHo_Chi_Minh`,
           { cache: "no-store" },
@@ -122,19 +122,19 @@ test("Gallery filters by captured local date without fabricating missing dates",
       );
       return { results, changedBasis: changedBasis.status };
     });
-    for (const sortBy of ["memory", "captured", "uploaded"]) {
+    for (const sortBy of ["memory", "captured", "uploaded", "name", "updated"]) {
       expect(sortResults.results[sortBy].ids).toHaveLength(53);
       expect(new Set(sortResults.results[sortBy].ids).size).toBe(53);
       expect(sortResults.results[sortBy].missing.filter(Boolean)).toHaveLength(
-        sortBy === "uploaded" ? 0 : 1,
+        ["uploaded", "name", "updated"].includes(sortBy) ? 0 : 1,
       );
       expect(sortResults.results[sortBy].missing.at(-1)).toBe(
-        sortBy === "uploaded" ? false : true,
+        ["uploaded", "name", "updated"].includes(sortBy) ? false : true,
       );
       expect(sortResults.results[sortBy].ids).not.toContain(hiddenId);
     }
     expect(sortResults.changedBasis).toBe(400);
-    for (const basis of ["memory", "captured", "uploaded"]) {
+    for (const basis of ["memory", "captured", "name", "updated", "uploaded"]) {
       const response = page.waitForResponse(
         (candidate) =>
           candidate.url().includes(`/api/media/list?sortBy=${basis}`) &&

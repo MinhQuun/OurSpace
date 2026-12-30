@@ -1,4 +1,5 @@
 """Poll the authenticated in-app M02 media export worker endpoint."""
+import json
 import os
 import signal
 import time
@@ -36,9 +37,12 @@ def run(max_polls=None, opener=urlopen, sleeper=time.sleep):
         try:
             with opener(request, timeout=150) as response:
                 result = response.read(4096).decode('utf-8', errors='replace')
-            if '"result":"idle"' not in result:
-                print('Media export worker processed a job.')
-        except (HTTPError, URLError, TimeoutError):
+            outcome = json.loads(result).get('result')
+            if outcome == 'completed':
+                print('Media export worker completed a job.')
+            elif outcome != 'idle':
+                print('Media export worker job failed or outcome unknown.')
+        except (HTTPError, URLError, TimeoutError, ValueError, AttributeError):
             print('Media export worker endpoint unavailable; retrying.')
         polls += 1
         if max_polls is not None and polls >= max_polls:

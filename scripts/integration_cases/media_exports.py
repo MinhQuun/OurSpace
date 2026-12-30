@@ -173,9 +173,33 @@ COMMIT;""",self.database)
         claim=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(60);",self.database)
         claimed_job,completed_lease=claim.split(':')
         self.assertEqual(claimed_job,completed_job)
+        # Crash after publishing volatile progress but before the first checkpoint.
+        abandoned = uuid.uuid4()
+        sql(f"""SELECT app_internal.record_media_export_progress('{completed_job}','{completed_lease}',1,0);
+          SELECT app_internal.reserve_media_export_upload('{completed_job}','{completed_lease}','{abandoned}');
+          UPDATE media_library.media_export_jobs SET lease_expires_at=now()-interval '1 second'
+            WHERE id='{completed_job}';""", self.database)
+        self.assertEqual(sql(f"SELECT app_internal.fail_media_export_library_part('{completed_job}','{completed_lease}',NULL);", self.database), 'f')
+        self.assertEqual(sql("SELECT count(*) FROM app_internal.claim_media_export_orphan_cleanup(1);", self.database), '0')
+        reclaimed = sql("SELECT lease_token,library_cursor,exported_count,skipped_count FROM app_internal.claim_media_export_job(120);", self.database)
+        new_lease, cursor, exported, skipped = reclaimed.split('|')
+        self.assertNotEqual(new_lease, completed_lease)
+        self.assertEqual((cursor, exported, skipped), ('0', '0', '0'))
+        completed_lease = new_lease
         committed_object=str(uuid.uuid4())
+        sql(f"SELECT app_internal.reserve_media_export_upload('{completed_job}','{completed_lease}','{committed_object}');", self.database)
         complete=f"SET ROLE {role}; SELECT app_internal.complete_media_export_library_part('{completed_job}','{completed_lease}',1,'{committed_object}',512,repeat('d',64),ARRAY['{owner_media}'::uuid],ARRAY[]::uuid[],1,clock_timestamp()+interval '1 hour');"
         self.assertEqual(sql(complete,self.database),'t')
+        sql(f"UPDATE media_library.media_export_orphan_cleanup SET created_at=now()-interval '11 minutes' WHERE object_key='{abandoned}';", self.database)
+        receipt = sql("SELECT object_key,cleanup_token FROM app_internal.claim_media_export_orphan_cleanup(1);", self.database)
+        key, token = receipt.split('|')
+        self.assertEqual(key, str(abandoned))
+        sql(f"UPDATE media_library.media_export_orphan_cleanup SET lease_expires_at=now()-interval '1 second' WHERE object_key='{abandoned}';", self.database)
+        finish = f"SELECT app_internal.finish_media_export_orphan_cleanup('{completed_job}','{abandoned}','{token}');"
+        self.assertEqual(sql(finish, self.database), 'f')
+        replacement = sql("SELECT cleanup_token FROM app_internal.claim_media_export_orphan_cleanup(1);", self.database)
+        self.assertNotEqual(replacement, token)
+        self.assertEqual(sql(finish.replace(token, replacement), self.database), 't')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.fail_media_export_library_part('{completed_job}','{completed_lease}','{committed_object}');",self.database),'f')
         self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_export_orphan_cleanup WHERE object_key='{committed_object}';",self.database),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact_part(repeat('a',64),'{completed_job}',1);",self.database),'1')

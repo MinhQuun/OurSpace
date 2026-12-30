@@ -173,7 +173,7 @@ export class AlbumService {
       search = (params.get("q") ?? "").trim(),
       sort = params.get("sort") ?? "updated";
     if (
-      !["all", "mine", "shared"].includes(scope) ||
+      !["all", "mine", "shared", "received"].includes(scope) ||
       !["name", "created", "updated"].includes(sort) ||
       search.length > 200
     )
@@ -219,8 +219,9 @@ export class AlbumService {
       updated_at: Date;
       is_shared: boolean;
       cover_media_id: string | null;
+      access_role: string;
       page_key: string;
-    }>("SELECT * FROM app_internal.list_album_library($1,$2,$3,$4,$5,$6)", [
+    }>("SELECT * FROM app_internal.album_gallery_page($1,$2,$3,$4,$5,$6)", [
       hash,
       scope,
       search,

@@ -63,6 +63,7 @@ export const GET = async (request: NextRequest) => {
             "timezone",
             "album",
             "sortBy",
+            "shared",
           ].includes(key),
       ) ||
       params.getAll("after").length > 1 ||
@@ -79,6 +80,8 @@ export const GET = async (request: NextRequest) => {
       params.getAll("capturedTo").length > 1 ||
       params.getAll("timezone").length > 1 ||
       params.getAll("album").length > 1 ||
+      params.getAll("shared").length > 1 ||
+      (params.has("shared") && params.get("shared") !== "true") ||
       params.getAll("sortBy").length > 1 ||
       (params.has("favorites") && params.get("favorites") !== "true")
     )
@@ -101,6 +104,7 @@ export const GET = async (request: NextRequest) => {
         params.get("capturedFrom") ?? undefined,
         params.get("capturedTo") ?? undefined,
         params.get("sortBy") ?? undefined,
+        params.has("shared"),
       ),
     );
   } catch (error) {

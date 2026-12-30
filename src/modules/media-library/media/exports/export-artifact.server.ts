@@ -49,22 +49,35 @@ export class MediaExportArtifactService {
     };
     await this.storage.verify(location, signal);
     if (signal?.aborted) return null;
-    const latest = (await query()).rows[0];
-    if (
-      !latest ||
-      latest.bucket !== first.bucket ||
-      latest.object_key !== first.object_key ||
-      Number(latest.byte_size) !== location.byte_size ||
-      latest.sha256 !== location.sha256 ||
-      new Date(latest.expires_at).getTime() <= Date.now()
-    )
-      return null;
-    const stream = await this.storage.openReadStream(location, signal);
-    if (signal?.aborted) return null;
-    return {
-      stream,
-      byteSize: location.byte_size,
-      expiresAt: new Date(latest.expires_at),
+    const authorized = async () => {
+      const latest = (await query()).rows[0];
+      if (
+        signal?.aborted ||
+        !latest ||
+        latest.bucket !== location.bucket ||
+        latest.object_key !== location.object_key ||
+        Number(latest.byte_size) !== location.byte_size ||
+        latest.sha256 !== location.sha256 ||
+        !(new Date(latest.expires_at).getTime() > Date.now())
+      )
+        return null;
+      return latest;
     };
+    if (!(await authorized())) return null;
+    const stream = await this.storage.openReadStream(location, signal);
+    let deliver = false;
+    try {
+      // Opening the second Storage request can outlive a grant or the artifact.
+      const latest = await authorized();
+      if (!latest || signal?.aborted) return null;
+      deliver = true;
+      return {
+        stream,
+        byteSize: location.byte_size,
+        expiresAt: new Date(latest.expires_at),
+      };
+    } finally {
+      if (!deliver) await stream.cancel().catch(() => undefined);
+    }
   }
 }

@@ -202,3 +202,11 @@ Attempt 2 chạy M03 authenticated desktop/mobile E2E thành công trong 1m11s. 
 Quality không tự chạy theo push; workflow dùng `workflow_dispatch`. Quality #782 hoàn tất trong 18m16s; attempt 2 của #783 có hai job chính chạy song song, lần lượt 21m01s và 21m06s. Bước lâu nhất là full PostgreSQL 20m20s; application có Photobook privacy E2E 6m11s, Calendar E2E 3m07s, Auth HTTP 2m42s và Auth 2m18s. Số đo runner khác nhau và #783 chậm hơn #782 nên chưa có bằng chứng tối ưu thời gian; giữ nguyên mọi test và gate bắt buộc.
 
 Knowns query cuối xác nhận 13/13 task Stage 07 DONE, gồm OS-787P8V với AC2 đã đóng. Findings Stage 07 REV-0056–0060, REV-0069, REV-0071 và REV-0072 đều VERIFIED_FIXED; không còn finding OPEN hoặc FIXED_PENDING_REVIEW. Quality #783 attempt 2 PASS cả ba job trên exact source checkpoint `9eab128b1cd001df3629e6d45acee97c90c09b27`. Đủ 8 P0 families, visible-scope insights, retry-safe Date Plan → canonical M05 Event và authenticated desktop/mobile E2E. **Stage 07 DONE. Stage 08 chưa bắt đầu.**
+
+## 07.20 · Sửa sau nghiệm thu
+
+29/12/2026 · `OS-JNGNWX` · [REV-0112](../ReviewFindings/Stage-07-P0-Gap-Audit.md#rev-0112) và [REV-0113](../ReviewFindings/Stage-07-P0-Gap-Audit.md#rev-0113) chuyển sang FIXED_PENDING_REVIEW. Tám kết luận nghiệm thu cũ giữ nguyên.
+
+- Áp dụng `0423_food_places_overview_chronology.sql` sau 0422. Đã thử nâng cấp dữ liệu mẫu, chạy lại và cài mới trên PostgreSQL riêng. `python scripts/integration_db.py -k test_m03_overview -k test_m03_discovery` đạt 4/4.
+- [Đối chiếu trên ego-browser](../ReviewFindings/History/2026-12-29.md#os-jngnwx) ở 1908 px và 390 px. Playwright theo `playwright.media.config.ts` với `e2e/food-places/` đạt 20/20 desktop và 20/20 mobile.
+- Local đạt lint, typecheck, build, 417/417 Vitest và 21/21 kiểm thử yêu cầu. `node scripts/check_quality.mjs` kiểm kê đủ 8 worker, 20 bước kiểm tra chạy một lần, 242 cặp project và test riêng biệt cùng một ca kiểm tra truyền lỗi. Đây là kết quả local trước push.

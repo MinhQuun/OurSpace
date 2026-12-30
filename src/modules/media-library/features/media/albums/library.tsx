@@ -7,6 +7,7 @@ type Card = {
   id: string;
   title: string;
   description: string | null;
+  access_role: string;
   is_shared: boolean;
   cover_media_id: string | null;
   created_at: string;
@@ -143,6 +144,7 @@ export default function AlbumLibrary({
             <option value="all">Tất cả album</option>
             <option value="mine">Album của tôi</option>
             <option value="shared">Album được chia sẻ</option>
+            <option value="received">Album được chia sẻ với tôi</option>
           </select>
         </label>
         <label>
@@ -175,7 +177,7 @@ export default function AlbumLibrary({
       {error && <p role="alert">{error}</p>}
       {!busy && !error && cards.length === 0 && (
         <p>
-          {scope === "shared" && !search
+          {(scope === "shared" || scope === "received") && !search
             ? "Chưa có album được chia sẻ. Bạn có thể chủ động chia sẻ album qua quyền của từng đối tượng."
             : search
               ? "Không tìm thấy album phù hợp."
@@ -208,6 +210,12 @@ export default function AlbumLibrary({
             )}
             <h3>{card.title}</h3>
             <p>{card.is_shared ? "Được chia sẻ" : "Riêng tư"}</p>
+            <p>
+              {card.access_role === "owner"
+                ? "Chủ album"
+                : card.access_role === "editor" ? "Được chỉnh sửa" : "Được xem"}
+              {" · Quyền tải bản gốc tùy từng ảnh hoặc video"}
+            </p>
             {card.description && <p>{card.description}</p>}
             <p>
               Tạo: {new Date(card.created_at).toLocaleDateString("vi-VN")} · Cập

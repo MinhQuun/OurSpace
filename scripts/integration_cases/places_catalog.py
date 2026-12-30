@@ -259,6 +259,34 @@ class PlacesCatalogCases:
         self.assertEqual(refs()['diaries'],[])
         self.assertTrue(self.query(f"SELECT id FROM photobooks.diary_entries WHERE id='{diary}'"))
 
+    def test_m03_overview_orders_before_limiting_in_viewer_calendar(self):
+        place = self.place(name='Mixed time zones')
+        # January keeps New York on the -05:00 offset in the schedule fixture.
+        day = f'{datetime.now(timezone.utc).year + 1}-01-04'
+
+        def schedule(name, timing):
+            plan = self.plan(place=place, name=name)
+            self.write('plan.schedule', id=plan, version=1, schedule=timing)
+            return plan
+
+        def upcoming():
+            return [p['id'] for p in self.read(view='overview')['upcoming']]
+
+        first = schedule('A', self.schedule(day + 'T19:00'))
+        later = [schedule(chr(66 + i), self.schedule(f'{day}T{8+i:02}:00', 'America/New_York'))
+                 for i in range(5)]
+        self.assertEqual(upcoming(), [first, *later[:4]])
+        self.assertEqual(self.read('b', view='overview')['upcoming'], [])
+
+        # Midnight falls before 00:00 UTC in Vietnam but after it in New York.
+        whole_day = schedule('All day', self.time_schedule(day))
+        tied = sorted(schedule(name, self.schedule(day + 'T07:00')) for name in ('G', 'H'))
+        for zone, expected in [('Asia/Ho_Chi_Minh', [whole_day, *tied]),
+                               ('America/New_York', [*tied, whole_day])]:
+            self.query(f"""INSERT INTO account_platform.personal_preferences(user_id,timezone)
+                VALUES ('{self.a}','{zone}') ON CONFLICT(user_id) DO UPDATE SET timezone=excluded.timezone""")
+            self.assertEqual(upcoming(), [*expected, first, later[0]])
+
     def test_m03_overview_visible_previews(self):
         place=self.place(name='Shared garden')
         private=self.place(name='Private garden')

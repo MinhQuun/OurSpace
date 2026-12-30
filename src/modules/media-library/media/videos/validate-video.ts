@@ -29,6 +29,40 @@ function boxes(bytes: Buffer, start: number, end: number): Box[] {
   return result;
 }
 
+export class UnsupportedVideoPlaybackError extends Error {
+  constructor() {
+    super("Unsupported video playback");
+  }
+}
+
+/** Preserve offsets into mdat while removing optional location and user data.
+ * Reject auxiliary timed metadata tracks: their samples share mdat with video. */
+export function mp4Preview(input: Buffer) {
+  const bytes = Buffer.from(input);
+  function visit(start: number, end: number, depth: number) {
+    if (depth > 6) throw new UnsupportedVideoPlaybackError();
+    for (const box of boxes(bytes, start, end)) {
+      if (["moov", "trak", "mdia", "moof", "traf"].includes(box.type)) {
+        visit(box.payload, box.end, depth + 1);
+      } else if (box.type === "hdlr") {
+        const handler = bytes.toString("ascii", box.payload + 8, box.payload + 12);
+        if (box.end - box.payload < 12 || !["vide", "soun"].includes(handler))
+          throw new UnsupportedVideoPlaybackError();
+      } else if (["udta", "meta", "meco", "uuid", "loci", "©xyz", "XMP_", "free", "skip"].includes(box.type)) {
+        bytes.write("free", box.start + 4, "ascii");
+        bytes.fill(0, box.payload, box.end);
+      }
+    }
+  }
+  try {
+    visit(0, bytes.length, 0);
+  } catch (error) {
+    if (error instanceof UnsupportedVideoPlaybackError) throw error;
+    throw new UnsupportedVideoPlaybackError();
+  }
+  return bytes;
+}
+
 function hasVideoTrack(bytes: Buffer, moov: Box) {
   for (const trak of boxes(bytes, moov.payload, moov.end).filter(
     (b) => b.type === "trak",

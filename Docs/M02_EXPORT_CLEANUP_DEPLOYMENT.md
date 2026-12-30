@@ -1,6 +1,26 @@
 # M02 export cleanup deployment checklist
 
+## Production gate · 30/12/2026
+
+**Quyết định PO ngày 30/12/2026**. PO phê duyệt bằng văn bản trong phiên nghiệm thu việc tách riêng vận hành production sau khi reviewer độc lập xác nhận chức năng, bảo mật, ACL, integrity và hồi quy M02. Không miễn P0. Không cho phép deploy, billing, cloud, dữ liệu thật hoặc kích hoạt cleanup. Bốn finding giữ FIXED_PENDING_REVIEW ở tiêu chí gốc. Production EXTERNAL_BLOCKED, chưa được xác minh. Cả năm task sau phải đạt trước khi bật export production.
+
+| Finding MEDIUM | Trách nhiệm Stage 15 | Knowns TODO |
+|---|---|---|
+| REV-0004 | Provision hai bucket private và probe upload, hash, deny, delete tại đích | [OS-4G1B04](../.knowns/tasks/OS-4G1B04.md) |
+| REV-0007 | Worker do host quản lý, restart, health và xoay token | [OS-X1B120](../.knowns/tasks/OS-X1B120.md) |
+| REV-0008 | Đo RSS trên host, giới hạn RAM và concurrency một replica | [OS-VA3EQ0](../.knowns/tasks/OS-VA3EQ0.md) |
+| REV-0015 | Bằng chứng lịch thật, quyền và dọn đúng đối tượng | [OS-0JGV3C](../.knowns/tasks/OS-0JGV3C.md) |
+| REV-0007, REV-0015 | Quan sát, thông báo lỗi và chứng minh retry vận hành | [OS-WHNT83](../.knowns/tasks/OS-WHNT83.md) |
+
+[Stage 04](BuildReports/Stage-04-Media-Library.md) · [Review](ReviewFindings/Stage-04-Media-Library.md). TTL export 24 giờ độc lập với Trash media 30 ngày, backup retention và Full Purge. Không dùng cleanup để xóa dữ liệu nguồn.
+
 The scheduled cleanup workflow is in `.github/workflows/media-export-cleanup.yml`. It runs hourly but skips the job until the repository variable `M02_EXPORT_CLEANUP_ENABLED` is set to `true`.
+
+## Evidence required before activation
+
+Check both private buckets (`media` and `media-exports`) with separate synthetic objects. Compare length, bytes and SHA-256, deny an unprivileged reader, remove only the probe and verify absence. Apply migration 0424 and verify the runtime can reserve uploads before starting the new worker. A reservation survives a process crash and has a ten-minute grace period. One batch limit covers both queues. Check active and expired artifacts, missing objects, orphan retry after lease expiry, retention of job history and source media. An export lasts 24 hours. This cleanup never implements the 30-day media Trash, backup retention or Full Purge.
+
+Archive the host, build, monitoring owner, restart and retry evidence, target memory measurements and alert delivery. Record at least one successful **scheduled** run after enabling and the scheduled recovery from a failed pass. A skipped or manually dispatched job does not establish that the schedule works. Production actions below belong to the authorized operator only.
 
 ## Configure production
 

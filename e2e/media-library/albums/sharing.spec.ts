@@ -572,6 +572,12 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
       "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [albumGrant, album, users[0], users[1], space],
     );
+    await page.getByRole("button", { name: "Mở thư viện album", exact: true }).click();
+    const library = page.getByRole("region", { name: "Thư viện album", exact: true });
+    await library.getByLabel("Phạm vi album").selectOption("received");
+    await expect(library.getByText("Được xem · Quyền tải bản gốc tùy từng ảnh hoặc video")).toBeVisible();
+    await expect(library.getByRole("listitem")).toHaveCount(1);
+    await page.getByRole("button", { name: "Đóng thư viện album", exact: true }).click();
     await page
       .getByRole("button", { name: "Làm mới album", exact: true })
       .click();

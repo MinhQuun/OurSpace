@@ -1,8 +1,24 @@
 # Stage 06 — M05 P0 coverage audit
 
+## Xác minh bản sửa 90c6df31 · 29/12/2026
+
+**9 VERIFIED_FIXED** · Đã đối chiếu lại mã đang dùng ở `1da0ae99`, ca hồi quy và [kết quả kiểm thử của bản sửa](History/2026-12-24.md#sửa-rev-00610070). Lượt này chạy lại Vitest và kiểm tra danh sách ca CI. Kết quả PostgreSQL và trình duyệt do hồ sơ 24/12 và [Quality #807](History/2026-12-29.md) ghi nhận.
+
+| Mục | Bằng chứng đối chiếu |
+|---|---|
+| REV-0061 | Migration 0327 gọi `lock_active_space_write` và đọc lại phiên trước khi ghi. `test_write_fence` trong `scripts/m08_reveal_integration.py` buộc chờ giao dịch thu hồi phiên hoặc đóng băng Space rồi kiểm tra cả dữ liệu, biên nhận và audit. |
+| REV-0062 | `edit_calendar_event` dùng lại hàng nhắc đích nếu đã tồn tại và giữ điều kiện `processed_at IS NULL`. `test_m05_return_to_previous_reminder_date` kiểm tra A → B → A cho cả cấu hình đã tắt và đã gửi. |
+| REV-0063 | `searchCalendar` tính trạng thái theo `reminder_days`. `search.spec.ts` kết hợp ba cấu hình với ba lựa chọn lọc ở cả tìm và xuất. |
+| REV-0064 | `AnniversaryPanel` giữ mã lệnh khi gửi lại cùng bản nháp. `calendar.spec.ts` ngắt phản hồi sau 201, so hai mã lệnh và đếm đúng một bản ghi. |
+| REV-0065 | Sau khi tách CI tại `da1f0ae6`, `quality_postgres.py` vẫn chọn bốn ca của `m08_reveal_integration` và `m08_browser_tests.py` chọn cả `reveal.spec.ts` trên desktop và mobile. |
+| REV-0066 | 0327 kiểm tra quy tắc gốc hoặc đoạn có hiệu lực và trạng thái ngoại lệ trước khi tạo liên kết. `test_m05_link_original_recurrence_keys` và `search.spec.ts` bao phủ số lần, tuần tùy chỉnh, ngày bị hủy và năm nhuận. |
+| REV-0067 | Nút Tháng dẫn tới `/calendar/month`. `preferences.spec.ts` kiểm tra điều hướng từ cả ba chế độ và tải lại trang. |
+| REV-0068 | `calendarPreferences` gọi `mapCalendarError`. Đã chạy lại bảng kiểm thử HTTP 409, 403, 400 và 503. `preferences.spec.ts` kiểm tra 409 với phiên bản cũ. |
+| REV-0070 | Sau bốn lựa chọn, biểu mẫu khóa mốc chưa chọn và giải thích giới hạn. `preferences.spec.ts` xác nhận có thể bỏ chọn để tiếp tục lưu. |
+
 ## Rà lại sau nghiệm thu · 24/12/2026
 
-**Sau sửa · 9 FIXED_PENDING_REVIEW, 0 OPEN.** REV-0061–0068 và REV-0070 đã qua kiểm thử local. [Bằng chứng](History/2026-12-24.md#sửa-rev-00610070).
+**Trạng thái ngày 24/12 sau sửa · 9 FIXED_PENDING_REVIEW, 0 OPEN.** REV-0061–0068 và REV-0070 đã qua kiểm thử local. [Bằng chứng](History/2026-12-24.md#sửa-rev-00610070).
 
 Tại `4217c7a1`, lượt [rà 64 commit](../04_OURSPACE_REVIEW_FINDINGS.md#đối-chiếu-64-commit) ghi nhận **9 mục OPEN thuộc Stage 06**. Mốc nghiệm thu 06.42 bên dưới áp dụng cho REV-0037–0055. Các liên kết sau dẫn tới mã nguồn liên quan, điều kiện tái hiện và bằng chứng của từng mục.
 

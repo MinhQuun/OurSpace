@@ -252,3 +252,123 @@ test("M02 Viewer securely plays a synthetic WebM on desktop and mobile", async (
     await db.end();
   }
 });
+
+test("M02 Viewer falls back cleanly when MP4 has auxiliary track (415)", async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(60_000);
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const session = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const ownerHash = createHash("sha256").update(token).digest("hex");
+  const objectKey = randomUUID();
+  let mediaId: string | null = null;
+  try {
+    const box = (type: string, payload: Buffer) => {
+      const header = Buffer.alloc(8);
+      header.writeUInt32BE(payload.length + 8);
+      header.write(type, 4, "ascii");
+      return Buffer.concat([header, payload]);
+    };
+    const track = (handler: string) =>
+      box(
+        "trak",
+        box(
+          "mdia",
+          box(
+            "hdlr",
+            Buffer.concat([
+              Buffer.alloc(8),
+              Buffer.from(handler, "ascii"),
+              Buffer.alloc(4),
+            ]),
+          ),
+        ),
+      );
+    const mp4 = Buffer.concat([
+      box(
+        "ftyp",
+        Buffer.concat([
+          Buffer.from("mp42", "ascii"),
+          Buffer.alloc(4),
+          Buffer.from("mp42", "ascii"),
+        ]),
+      ),
+      box("moov", Buffer.concat([track("vide"), track("tmcd")])),
+      box("mdat", Buffer.from([0, 0, 0, 0])),
+    ]);
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [owner]);
+    await db.query(
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [session, owner, ownerHash],
+    );
+    mediaId = (
+      await db.query(
+        "SELECT app_internal.register_media($1,gen_random_uuid(),'Auxiliary track MP4','video/mp4','media',$2,$3,$4) AS id",
+        [ownerHash, objectKey, mp4.byteLength, createHash("sha256").update(mp4).digest("hex")],
+      )
+    ).rows[0].id as string;
+    const stored = await context.request.post(
+      `http://127.0.0.1:55435/object/media/${objectKey}`,
+      {
+        headers: {
+          Authorization: `Bearer ${localStorageToken()}`,
+          "Content-Type": "application/octet-stream",
+        },
+        data: mp4,
+      },
+    );
+    expect(stored.ok(), await stored.text()).toBe(true);
+    await context.addCookies([
+      {
+        name: "ourspace_session",
+        value: `${session}:${token}`,
+        url: "http://127.0.0.1:3103",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    await page.goto("/media");
+    await page.getByRole("button", { name: "Video", exact: true }).click();
+    const videoResponsePromise = page.waitForResponse(
+      (res) => res.url().includes(`/api/media/video/${mediaId}`),
+    );
+    await page.getByRole("button", { name: "Xem Auxiliary track MP4" }).click();
+    const videoResponse = await videoResponsePromise;
+    expect(videoResponse.status()).toBe(415);
+    const viewer = page.getByRole("dialog", { name: "Xem video" });
+    await expect(viewer.getByRole("heading", { name: "Auxiliary track MP4" })).toBeVisible();
+    await expect(viewer.getByRole("alert")).toContainText("chưa hỗ trợ phát video này");
+    await expect(viewer.getByRole("link", { name: "Tải file gốc" })).toBeVisible();
+    await viewer.getByRole("button", { name: "Đóng video" }).click();
+    await expect(page.getByRole("button", { name: "Xem Auxiliary track MP4" })).toBeVisible();
+  } finally {
+    if (mediaId)
+      await db.query(
+        "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1 AND deleted_at IS NULL",
+        [mediaId],
+      );
+    await request.delete("http://127.0.0.1:55435/object/media", {
+      headers: {
+        Authorization: `Bearer ${localStorageToken()}`,
+        "Content-Type": "application/json",
+      },
+      data: { prefixes: [objectKey] },
+    });
+    await db.query(
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      [session],
+    );
+    await db.end();
+  }
+});

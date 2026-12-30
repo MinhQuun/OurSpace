@@ -175,6 +175,16 @@ export class MediaService {
     return { id: row.id };
   }
 
+  async dependencies(session: string, mediaId: string) {
+    const { rows } = await this.db.query<{ usage_types: string[]; missing_types: string[] }>(
+      "SELECT * FROM app_internal.media_dependency_summary($1,$2)",
+      [digest(session), mediaId],
+    );
+    if (rows[0]) return { usageTypes: rows[0].usage_types, missingTypes: rows[0].missing_types };
+    const links = await this.usageLinks(session, mediaId);
+    return { usageTypes: [...new Set(links.map((link) => link.usageType))], missingTypes: [] };
+  }
+
   async usageLinks(session: string, mediaId: string) {
     if (!uuid(mediaId)) throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{
@@ -788,11 +798,12 @@ export class MediaService {
     capturedFrom?: string,
     capturedTo?: string,
     sortBy = album ? "album" : "uploaded",
+    shared = false,
   ) {
     const hash = digest(session);
     const uploaded = uploadedFrom !== undefined || uploadedTo !== undefined;
     if (
-      !["memory", "captured", "uploaded", "album"].includes(sortBy) ||
+      !["memory", "captured", "uploaded", "album", "name", "updated"].includes(sortBy) ||
       (sortBy === "album" && album === undefined)
     )
       throw new AuthProviderError("invalid_input");
@@ -855,7 +866,8 @@ export class MediaService {
     const scope = createHash("sha256")
       .update(
         JSON.stringify([
-          "media-timeline-v1",
+          "media-gallery-v2",
+          shared,
           sortBy,
           album ?? null,
           query ?? null,
@@ -880,7 +892,7 @@ export class MediaService {
     if (after !== undefined) {
       try {
         if (
-          after.length > 400 ||
+          after.length > (sortBy === "name" ? 16384 : 400) ||
           !after.length ||
           !/^[A-Za-z0-9_-]+$/.test(after)
         )
@@ -896,10 +908,11 @@ export class MediaService {
           typeof cursor[1] !== "boolean" ||
           (cursor[2] !== null &&
             (typeof cursor[2] !== "string" ||
-              !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(
+              cursor[2].includes("\u0000") ||
+              (sortBy !== "name" && (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(
                 cursor[2],
               ) ||
-              !Number.isFinite(Date.parse(`${cursor[2]}Z`)))) ||
+              !Number.isFinite(Date.parse(`${cursor[2]}Z`)))))) ||
           cursor[1] !== (cursor[2] === null) ||
           typeof cursor[3] !== "string" ||
           !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?[+-]\d{2}(?::\d{2})?$/.test(
@@ -925,11 +938,14 @@ export class MediaService {
       mime_type: string;
       created_at: string;
       byte_size: string;
+      access_role: string;
+      can_download: boolean;
+      captured_at: string | null;
       timeline_date: string | null;
       timeline_missing: boolean;
       sort_value: string | null;
     }>(
-      "SELECT * FROM app_internal.search_media_timeline_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)",
+      "SELECT * FROM app_internal.media_gallery_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)",
       [
         hash,
         query ?? null,
@@ -950,6 +966,7 @@ export class MediaService {
         beforeSort,
         beforeCreated,
         beforeId,
+        shared,
       ],
     );
     const rows = result.rows.slice(0, 50),
@@ -961,6 +978,9 @@ export class MediaService {
         mimeType: row.mime_type,
         createdAt: row.created_at,
         byteSize: Number(row.byte_size),
+        accessRole: row.access_role,
+        canDownload: row.can_download,
+        capturedAt: row.captured_at,
         timelineDate: row.timeline_date,
         timelineMissing: row.timeline_missing,
       })),

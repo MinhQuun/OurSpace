@@ -139,7 +139,10 @@ if __name__ == '__main__':
     parser.add_argument('--database', default='ourspace')
     args = parser.parse_args()
     result = cleanup(args.limit, args.database)
-    orphan_result = cleanup_orphan_parts(args.limit, args.database)
+    remaining = args.limit - result['claimed']
+    orphan_result = cleanup_orphan_parts(remaining, args.database) if remaining else {'failed': 0, 'removed': 0}
     print('Expired media export artifacts removed: ' + str(result['removed']))
     print('Unreferenced failed export parts removed: ' + str(orphan_result['removed']))
     print('Retryable cleanup failures: ' + str(result['failed'] + orphan_result['failed']))
+    if result['failed'] or orphan_result['failed']:
+        raise SystemExit(2)

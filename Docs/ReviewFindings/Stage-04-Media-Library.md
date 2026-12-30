@@ -1,5 +1,33 @@
 # Review Findings — Stage 04 — Media Library
 
+**Stage 04 · DONE · 04.148** · Source 04.147 đã push và đối chiếu với origin/master tại `6d67fe34ed31efb4d74e4f8399be08deb45d7413`. [Quality #810](https://github.com/MinhQuun/OurSpace/actions/runs/52659498702) lần 1 đạt 9/9 trong 12 phút 04 giây. Ba reviewer chấp nhận implementation M02. Export production vẫn bị chặn.
+
+## Kết quả chấm lại 04.147
+
+[Ba kết luận độc lập](History/2026-12-30.md) trên `6d67fe34ed31efb4d74e4f8399be08deb45d7413` xác nhận các phần implementation của 18 finding gốc và 6 điểm M02-REV-01…06. 14 REV giữ VERIFIED_FIXED, 4 REV giữ FIXED_PENDING_REVIEW đối với vận hành. Không chuyển lỗi chức năng sang Stage 15. [Lệnh, kết quả và điều kiện chặn bật export](../BuildReports/Stage-04-Media-Library.md).
+
+04.146 · PUSHED `8f6c558bfcc90d8005e16dae2e459a2737ad4154` · HEAD và origin/master trùng. [Quality #809](https://github.com/MinhQuun/OurSpace/actions/runs/52646411414) PASS 9/9 (14m11s). Independent review kết luận `CHANGES_REQUIRED` (`M02-REV-01..06`).
+
+04.145 · PUSHED `b0d39b83ad2cd36882c2d36943820f3d1ee4cb95` · HEAD và GitHub master trùng khi đối chiếu. Kiểm tra Gallery, Viewer và recovery tiếp nối tại 04.146–04.147.
+
+## 04.146 · Phân định trách nhiệm
+
+**Quyết định PO ngày 30/12/2026**. PO phê duyệt bằng văn bản trong phiên nghiệm thu việc tách riêng vận hành production sau khi reviewer độc lập xác nhận chức năng, bảo mật, ACL, integrity và hồi quy M02. Không miễn P0. Không cho phép deploy, billing, cloud, dữ liệu thật hoặc kích hoạt cleanup. Bốn finding giữ FIXED_PENDING_REVIEW ở tiêu chí gốc. Production EXTERNAL_BLOCKED, chưa được xác minh. Cả năm task sau phải đạt trước khi bật export production.
+
+| Finding MEDIUM | Trách nhiệm Stage 15 | Knowns TODO |
+|---|---|---|
+| REV-0004 | Provision hai bucket private và probe upload, hash, deny, delete tại đích | [OS-4G1B04](../../.knowns/tasks/OS-4G1B04.md) |
+| REV-0007 | Worker do host quản lý, restart, health và xoay token | [OS-X1B120](../../.knowns/tasks/OS-X1B120.md) |
+| REV-0008 | Đo RSS trên host, giới hạn RAM và concurrency một replica | [OS-VA3EQ0](../../.knowns/tasks/OS-VA3EQ0.md) |
+| REV-0015 | Bằng chứng lịch thật, quyền và dọn đúng đối tượng | [OS-0JGV3C](../../.knowns/tasks/OS-0JGV3C.md) |
+| REV-0007, REV-0015 | Quan sát, thông báo lỗi và chứng minh retry vận hành | [OS-WHNT83](../../.knowns/tasks/OS-WHNT83.md) |
+
+[Đánh giá riêng từng finding và giới hạn bằng chứng](History/2026-12-30.md) · [Số đo và mã nguồn](../BuildReports/Stage-04-Media-Library.md). Các điều kiện lịch sử dưới đây được giữ nguyên.
+
+## Tái kiểm tra 04.145
+
+[Review ngày 30/12](History/2026-12-30.md) và [bằng chứng hiện hành](../BuildReports/Stage-04-Media-Library.md). Đường dẫn m02 trong lịch sử tương ứng media-library hiện tại. Giữ nguyên 14 VERIFIED_FIXED và 4 FIXED_PENDING_REVIEW cho đến khi reviewer kết luận theo tiêu chí gốc hoặc PO duyệt tách phạm vi. Bằng chứng chạy local và Quality không xác nhận production.
+
 Chỉ mục trạng thái: [04_OURSPACE_REVIEW_FINDINGS.md](../04_OURSPACE_REVIEW_FINDINGS.md).
 
 ### REV-0001 — Ambiguous finalization response can delete a completed export artifact

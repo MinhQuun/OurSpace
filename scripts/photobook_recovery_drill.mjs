@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import sharp from "sharp";
 import { sha256 } from "./local_recovery_artifact.mjs";
+import { seedMediaRecovery, verifyMediaRecovery } from "./media_recovery_fixture.mjs";
 import { runLocalRecovery } from "./local_recovery_drill.mjs";
 
 mkdirSync(".local", { recursive: true });
@@ -68,10 +69,12 @@ async function seedFixture(db, {bucket, storage, storageKeys}) {
       samples.push({ project, actorIndex, bookId, pageId, title, body, textId, stickerId, imageId, mediaId, variantId, imageSha256: sha256(bytes) });
     }
   }
-  return { actors, expired, samples };
+  const media = await seedMediaRecovery(db, { actors, space, sample: samples[0], bucket, storage, storageKeys });
+  return { actors, expired, samples, media };
 }
 
-async function verify({fixture,target,sourceCommit,sourceFiles,artifactSha256,result}){
+async function verify({db,fixture,target,storage,bucket,sourceCommit,sourceFiles,artifactSha256,result}){
+  await verifyMediaRecovery(db, fixture, { storage, bucket });
   const fixturePath = resolve(directory, "browser-fixture.json");
   writeFileSync(fixturePath, JSON.stringify({ ...fixture, database: target }), { flag: "wx", mode: 0o600 });
   const browserEnv = { ...process.env, OURSPACE_E2E_DATABASE: target, OURSPACE_RECOVERY_FIXTURE: fixturePath };
@@ -87,7 +90,7 @@ async function verify({fixture,target,sourceCommit,sourceFiles,artifactSha256,re
 await runLocalRecovery({
   moduleName: "m01", directory, seedFixture, verify,
   files: [
-    "scripts/photobook_recovery_drill.mjs",
+    "scripts/photobook_recovery_drill.mjs", "scripts/media_recovery_fixture.mjs",
     "playwright.recovery.config.ts", "playwright.media.global-setup.ts",
     "e2e/photobooks/recovery/backup.spec.ts",
     "src/modules/photobooks/service.server.ts", "src/modules/photobooks/service.test.ts",

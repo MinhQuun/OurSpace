@@ -1,14 +1,15 @@
 ---
 id: OS-DXYG05
 title: REV-0008 — stream M02 export assembly and delivery with bounded memory
-status: in-review
+status: done
 priority: high
 labels:
   - M02
   - Stage04
   - review-finding
 createdAt: '2026-12-02T01:48:42.465Z'
-updatedAt: '2026-12-02T06:43:41.446Z'
+updatedAt: '2026-12-30T02:17:12.588Z'
+completedAt: '2026-12-29T23:59:17.923Z'
 timeSpent: 0
 parent: OS-XH806W
 spec: Docs/04_OURSPACE_REVIEW_FINDINGS.md
@@ -53,5 +54,11 @@ Follow-up pushed as 98f85fa3c4b0017bcc8afe99534e0870d2fd6245. Local Storage uplo
 2026-12-02 continuation after reviewing the full Docs/04_OURSPACE_REVIEW_FINDINGS.md again: current prior evidence has one live Storage worker and two concurrent synthetic workers. Building a new two-worker concurrent live Storage RSS regression to close the remaining runtime-memory evidence gap; local host had 2.6 GB free before the run. No product cap or managed runtime setting will be changed.
 
 2026-12-02 follow-up: Added and pushed commit 443096510eec1e31db8394e485675056aac36d40 with an actual two-worker concurrent live local Storage RSS regression. Each worker processed 522,190,848 source bytes through upload, two-pass source reads, streamed ZIP upload/read-back, integrity verification and artifact delivery; both delivered 522,191,716 bytes. Peak process RSS 126,488,576 bytes (120.6 MiB), increase 60.7 MiB. The job/ACL DB projection is synthetic; local Storage is real. Measurement JSON is written under ignored .local and parsed by the test. Lint/typecheck/build, 25/95 Vitest, 17/17 requirements, focused concurrent RSS test PASS, diff check pass. Remains in review pending independent reviewer assessment; no managed runtime memory/concurrency setting changed.
+
+04.145 · Review độc lập 8f47d8af. Kế hoạch kiểm lại ACL sau khi mở luồng cuối và trước lần đọc nguồn thứ hai, đo ZIP đủ 524288000 B với một/hai worker trên Storage cô lập, kiểm lease/restart/cleanup. Giữ in-review đến khi reviewer xác nhận bằng chứng. Không thay giới hạn sản phẩm.
+
+stream_review xác nhận ACCEPT implementation b0d39b83ad2cd36882c2d36943820f3d1ee4cb95. 108 unit, 9 PostgreSQL, 7 Storage, 4 artifact-live, 2 race, 2 RSS live và 1 synthetic. 524288000 B/ZIP, RSS đỉnh 135200768/139698176 B. Giữ REV-0008 FIXED_PENDING_REVIEW và Docs/M02_EXPORT_CLEANUP_DEPLOYMENT.md cho đo tại đích, giới hạn memory và một replica. Chưa xác minh production hoặc chuyển Stage 15.
+
+04.148 · Nghiệm thu implementation M02 trên 6d67fe34ed31efb4d74e4f8399be08deb45d7413. stream_review ACCEPT, không còn thiếu sót implementation. Giữ nguyên phép đo JSON live 500 MiB tại b0d39b83, kiểm lại grant Active so với Frozen bằng migration 0430. Quality #810 attempt 1 đạt 9/9, 275/275 PostgreSQL, 426 unit, 21 requirements. https://github.com/MinhQuun/OurSpace/actions/runs/52659498702 . Theo PO ngày 30/12/2026, phần production EXTERNAL_BLOCKED thuộc OS-4G1B04, OS-X1B120, OS-VA3EQ0, OS-0JGV3C và OS-WHNT83. Chặn bật export đến khi xác minh đủ cả năm. Xem Docs/BuildReports/Stage-04-Media-Library.md.
 <!-- SECTION:NOTES:END -->
 

@@ -1,5 +1,7 @@
 # M03 · Food & Places · kiểm kê P0
 
+**Rà lại ngày 29/12/2026 tại `1da0ae99`** · Tám mục đã xác minh tại mốc 07.13 giữ nguyên kết luận. Hai lỗi phát hiện sau nghiệm thu đã sửa và đang chờ review độc lập gồm [REV-0112 về thứ tự cuộc hẹn](#rev-0112) và [REV-0113 về kết quả lọc trên Discover](#rev-0113).
+
 ## Đối chiếu ngày 24/12/2026
 
 Source 03 trong Docs/01 trùng bản BRD ở Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs (SHA-256 `fc8805ed7c082f66d2356edb0c6ed7087762637666909cb8887b837a198bc620`). Kiểm kê trên `9abb61e6cc8bd9512d7d03742f34868ebca463f1` không có nghiệp vụ M03 trong schema food_places, API, giao diện hay test Place. Migration 0325 cung cấp giao dịch M05 với resource tổng hợp. REV-0055 chỉ xác nhận phía M05. D19 là P2, bản đồ nhúng là P1. Các yêu cầu dưới đây vẫn phải có bằng chứng độc lập với ảnh chụp giao diện.
@@ -31,7 +33,7 @@ Source 03 trong Docs/01 trùng bản BRD ở Docs/02_OURSPACE_SOURCE_ARCHIVE/Doc
 
 ## Bằng chứng và review
 
-Chưa nghiệm thu đủ 8 nhóm. Theo dõi kết quả tại [báo cáo Stage 07](../BuildReports/Stage-07-Food-Places.md).
+Bằng chứng dưới đây được ghi theo từng mốc triển khai. Xem kết quả của cả tám nhóm tại mục 07.13 và [báo cáo Stage 07](../BuildReports/Stage-07-Food-Places.md).
 
 07.01–02 · OS-1GMHVK, OS-JGJEP6. AC01–14 (phần ảnh bìa thuộc OS-R3PBVK), 56, 66–68, 76–77. directory.test.ts kiểm tra các nhóm, URL và tọa độ. places_integration.py kiểm soát grants, optimistic concurrency, retry và denied. places.spec.ts tái hiện mất phản hồi sau commit, lưu nháp xung đột, kiểm tra trình duyệt hai tài khoản và Disconnect. [REV-0056–0059](History/2026-12-24.md) VERIFIED_FIXED. Chưa kết luận cho tính năng phụ thuộc Visit, ảnh hoặc bộ lọc kết hợp.
 
@@ -64,4 +66,41 @@ Migration 0327 so sánh cặp số trên cả dữ liệu đã lưu và dữ li�
 | P0-M03-07 | 55–63, 78–79 · Bộ lọc, Favorite deep-link, Picker cần xác nhận, đếm Place/Visit riêng, tháng theo ngày ghé, chi tiêu M07 theo phạm vi | 0334, 0336, 0339, test_m03_discovery_and_visible_insights, test_m03_discovery_visible_spending, discover.spec.ts, overview.spec.ts. Mỗi Expense chỉ tính một lần theo tiền tệ |
 | P0-M03-08 | 40–41, 65, 69–75, 80 · M02/M01/M04/M05/M07, Trash 30 ngày, phục hồi ID và liên kết theo quyền | 0335–0338, test_m03_media_and_diary_references, test_m03_trip_and_expense_references, test_m03_trash_restore_and_missing_media, test_m03_portability_isolated_restore, references.spec.ts, trip-expense.spec.ts, portability.spec.ts |
 
-Các ca PostgreSQL và E2E được chạy trên dữ liệu tổng hợp. Final local `npm run test:db` đạt 161/161 trong 2.046,964 giây; authenticated M03 desktop/mobile đạt 36/36 (18/18 mỗi thiết bị) trong 76 giây trên source `56c3059519edf9dfc444572909e78345f7f3da25`. [REV-0071](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0071) và [REV-0072](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0072) được reviewer độc lập kiểm tra lại. Quality #783 attempt 2 PASS cả `postgres`, `application`, `verify` trên exact `master` SHA `9eab128b1cd001df3629e6d45acee97c90c09b27`. Knowns xác nhận 13/13 task DONE; 8/8 Stage 07 findings VERIFIED_FIXED, không còn OPEN hoặc FIXED_PENDING_REVIEW. **Stage 07 DONE.**
+Các ca PostgreSQL và E2E được chạy trên dữ liệu tổng hợp. Final local `npm run test:db` đạt 161/161 trong 2.046,964 giây; authenticated M03 desktop/mobile đạt 36/36 (18/18 mỗi thiết bị) trong 76 giây trên source `56c3059519edf9dfc444572909e78345f7f3da25`. [REV-0071](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0071) và [REV-0072](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0072) được reviewer độc lập kiểm tra lại. Quality #783 attempt 2 PASS cả `postgres`, `application`, `verify` trên exact `master` SHA `9eab128b1cd001df3629e6d45acee97c90c09b27`. Tại mốc 07.13, Knowns xác nhận 13/13 task DONE. Cả tám mục của Stage 07 tại thời điểm đó đều VERIFIED_FIXED.
+
+## REV-0112
+
+**MEDIUM · FIXED_PENDING_REVIEW · FP-01 · `75f0c2c4`** · Danh sách “Kế hoạch sắp tới” có thể bỏ mất cuộc hẹn gần nhất khi có nhiều múi giờ. Đã kiểm tra tại `1da0ae99`.
+
+Trong `db/migrations/0340_food_places_overview.sql` dòng 7–16, `food_places.overview` lọc các cuộc hẹn có giờ theo `e.start_at >= now()`, rồi xếp theo `e.start_local` trước `LIMIT 5`. Dòng 36–37 giữ thứ tự đó khi trả JSON. Biểu mẫu cho chọn múi giờ trong `src/modules/food-places/plans/model.ts` và `plans.tsx`. Thành phần `overview.tsx` dòng 73–82 hiện đúng thứ tự phản hồi và chỉ in giờ địa phương.
+
+**Cách tái hiện** · Trước 12 giờ UTC ngày 04/01/2027, tạo sáu kế hoạch có giờ, cùng ngày đó, đều ở trạng thái scheduled với Event đã xác nhận và người xem có quyền đọc cả hai phía.
+
+| Kế hoạch | Múi giờ | Giờ trên lịch | Giờ UTC |
+|---|---|---|---|
+| A | Asia/Ho_Chi_Minh | 19:00 | 12:00 |
+| B đến F | America/New_York | 08:00 đến 12:00, cách nhau một giờ | 13:00 đến 17:00 |
+
+Theo thời điểm thực, năm mục đầu là A–E. Sắp theo giờ địa phương lấy B–F và loại A. Đã đối chiếu hai múi giờ bằng `Intl.DateTimeFormat` và kiểm tra thứ tự trước khi giới hạn. Đây là kết luận từ SQL và mô phỏng dữ liệu. Ca `test_m03_overview_visible_previews` hiện có một Plan nên chỉ kiểm tra được việc hiển thị.
+
+**Hướng sửa và xác minh** · Dùng thời điểm tuyệt đối cho các cuộc hẹn có giờ trong cả bước chọn năm mục và bước tổng hợp JSON. Quy định cách quy đổi sự kiện cả ngày theo lịch của người xem, giữ khóa phụ theo ID. Bổ sung ca sáu Plan trên, kiểm tra ID và thứ tự trả về ở API lẫn giao diện.
+
+**OS-JNGNWX · 07.20** · Migration 0423 dùng `start_at` cho cuộc hẹn có giờ. Sự kiện cả ngày được tính từ nửa đêm trong múi giờ của người xem và vẫn xuất hiện trong ngày đó. Bước giới hạn và bước tổng hợp cùng dùng `begins_at` rồi ID. `test_m03_overview_orders_before_limiting_in_viewer_calendar` kiểm tra thứ tự, quyền xem, hai lịch địa phương và trường hợp trùng giờ. Trên ego-browser, năm ID trong link khớp API theo thứ tự A–E ở cả 1908 px và 390 px.
+
+## REV-0113
+
+**LOW · FIXED_PENDING_REVIEW · FP-14, FP-15 · `7775e94e`** · Lỗi trả về muộn từ “Chọn ngẫu nhiên” xóa kết quả của bộ lọc mới trên Discover. Đã tái hiện tại `1da0ae99`.
+
+Trong `src/modules/food-places/discover/discover.tsx`, người dùng vẫn có thể gửi bộ lọc ở dòng 129–140 khi đang chờ chọn ngẫu nhiên. Mỗi lần đổi bộ lọc, dòng 57 tăng `generation.current`. Hàm `pick()` kiểm tra giá trị này trước khi nhận kết quả thành công ở dòng 109–112. Nhánh `catch` ở dòng 113–115 luôn gọi `setResult(undefined)` và `setError(...)`, kể cả khi bộ lọc đã đổi.
+
+**Cách tái hiện**
+
+1. Mở Discover với một danh sách có kết quả. Nhấn “Chọn ngẫu nhiên” và giữ yêu cầu có tham số `seed` chưa trả về.
+2. Nhập từ khóa khác rồi áp dụng bộ lọc. Cho yêu cầu mới hoàn tất và kiểm tra danh sách mới đã hiện.
+3. Trả HTTP 503 cho yêu cầu có `seed` ở bước 1. Danh sách mới biến mất, màn hình báo “Chưa nhận được xác nhận. Hãy thử lại.” dù việc lọc đã thành công.
+
+Đã chạy logic của `DiscoverScreen` và `src/modules/food-places/client.ts` trong bộ thử cô lập với React hooks, biểu mẫu và phản hồi mạng mô phỏng. Ca hiện có trong `e2e/food-places/discover.spec.ts` thao tác tuần tự nên chưa kiểm tra thứ tự phản hồi này.
+
+**Hướng sửa và xác minh** · Kiểm tra `generation` cả trong nhánh lỗi hoặc hủy yêu cầu cũ khi đổi bộ lọc. Đảm bảo trạng thái `picking` không khóa nút sau khi đổi bộ lọc. Bổ sung ca hồi quy theo ba bước trên, kiểm tra danh sách mới vẫn còn, không hiện cảnh báo cũ và có thể chọn ngẫu nhiên lần nữa.
+
+**OS-JNGNWX · 07.20** · Discover vô hiệu hóa lượt chọn cũ khi lọc, xóa bộ lọc, chuyển trang hoặc tải lại. Cả kết quả, lỗi và thao tác mở lại nút đều phụ thuộc vào lượt hiện hành. [Kiểm thử trên ego-browser](History/2026-12-29.md#os-jngnwx) xác nhận 503 cũ không xóa danh sách mới. Lỗi của lượt hiện hành vẫn có thông báo và nút tải lại.

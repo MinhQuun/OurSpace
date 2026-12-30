@@ -54,7 +54,6 @@ function DiscoverScreen({ initialFavorite }: { initialFavorite: string }) {
   const generation = useRef(0);
   useEffect(() => {
     let active = true;
-    generation.current += 1;
     async function load() {
       try {
         const [data, collections] = await Promise.all([
@@ -87,10 +86,18 @@ function DiscoverScreen({ initialFavorite }: { initialFavorite: string }) {
       window.removeEventListener("focus", focus);
     };
   }, [filters, offset, refresh]);
+  function resetPage(nextOffset: number) {
+    // Retire the previous picker immediately, even if its response never arrives.
+    generation.current += 1;
+    setPicking(false);
+    setPicked(undefined);
+    setOffset(nextOffset);
+    setResult(undefined);
+    setError("");
+  }
   function clear() {
     setFilters({});
-    setOffset(0);
-    setPicked(undefined);
+    resetPage(0);
     setFormKey((n) => n + 1);
     router.replace("/places/discover");
   }
@@ -111,10 +118,12 @@ function DiscoverScreen({ initialFavorite }: { initialFavorite: string }) {
         setPicked(fresh.picked);
       }
     } catch (e) {
-      setResult(undefined);
-      setError((e as Error).message);
+      if (current === generation.current) {
+        setResult(undefined);
+        setError((e as Error).message);
+      }
     } finally {
-      setPicking(false);
+      if (current === generation.current) setPicking(false);
     }
   }
   return (
@@ -136,8 +145,7 @@ function DiscoverScreen({ initialFavorite }: { initialFavorite: string }) {
                   .map(([k, v]) => [k, String(v)]),
               ),
             );
-            setOffset(0);
-            setPicked(undefined);
+            resetPage(0);
           }}
         >
           <h2>Bộ lọc kết hợp</h2>
@@ -239,7 +247,14 @@ function DiscoverScreen({ initialFavorite }: { initialFavorite: string }) {
           {error && (
             <p role="alert">
               {error}{" "}
-              <button onClick={() => reload((n) => n + 1)}>Tải lại</button>
+              <button
+                onClick={() => {
+                  resetPage(offset);
+                  reload((n) => n + 1);
+                }}
+              >
+                Tải lại
+              </button>
             </p>
           )}
           {!result && !error && <p role="status">Đang tải…</p>}
@@ -291,13 +306,13 @@ function DiscoverScreen({ initialFavorite }: { initialFavorite: string }) {
               ))}
               {offset > 0 && (
                 <button
-                  onClick={() => setOffset(Math.max(0, offset - result.size))}
+                  onClick={() => resetPage(Math.max(0, offset - result.size))}
                 >
                   Trang trước
                 </button>
               )}
               {offset + result.size < result.count && (
-                <button onClick={() => setOffset(offset + result.size)}>
+                <button onClick={() => resetPage(offset + result.size)}>
                   Trang sau
                 </button>
               )}

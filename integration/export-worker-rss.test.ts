@@ -8,7 +8,8 @@ import { expect, test } from "vitest";
 
 const storageBase = "http://127.0.0.1:55435";
 const maxBytes = 524_288_000;
-const sourceBytes = maxBytes - 2 * 1024 * 1024;
+// Fixed-width UUIDs and the manifest + ZIP headers for this single binary fixture.
+const sourceBytes = maxBytes - 868;
 
 function localStorageCredential() {
   const key = readFileSync(".local/storage-jwt-secret", "utf8").trim();
@@ -138,6 +139,7 @@ test("measures a maximum export through local Storage upload, read-back and deli
       reader.releaseLock();
     }
     expect(deliveryBytes).toBe(delivery!.byteSize);
+    expect(delivery!.byteSize).toBe(maxBytes);
   } finally {
     clearInterval(interval);
     await storage.remove(source).catch(() => undefined);
@@ -274,6 +276,7 @@ test("measures two concurrent maximum exports through local Storage upload, read
         reader.releaseLock();
       }
       expect(bytes).toBe(delivery!.byteSize);
+      expect(delivery!.byteSize).toBe(maxBytes);
       deliveredBytes.push(bytes);
     }
   } finally {

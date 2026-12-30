@@ -1,6 +1,7 @@
 import "server-only";
 import type { MediaPreviewService } from "@/modules/media-library/media/delivery/preview.server";
 import type { MediaVideoService } from "@/modules/media-library/media/delivery/video.server";
+import { UnsupportedVideoPlaybackError } from "@/modules/media-library/media/videos/validate-video";
 import type { SessionService } from "@/modules/account-platform/auth/session.server";
 import type { PairingService } from "@/modules/account-platform/pairing/service.server";
 import { DatabaseUnavailableError } from "@/server/shared/database.server";
@@ -83,6 +84,8 @@ export function mediaPreviewHandler(d: {
       headers.set("Content-Length", String(bytes.length));
       return new Response(Uint8Array.from(bytes), { headers });
     } catch (error) {
+      if (error instanceof UnsupportedVideoPlaybackError)
+        return fail("playback_unsupported", 415);
       if (
         error instanceof DatabaseUnavailableError &&
         error.reason === "denied"
@@ -151,6 +154,8 @@ export function mediaVideoHandler(d: {
       headers.set("Accept-Ranges", "none");
       return new Response(Uint8Array.from(video.bytes), { headers });
     } catch (error) {
+      if (error instanceof UnsupportedVideoPlaybackError)
+        return fail("playback_unsupported", 415);
       if (
         error instanceof DatabaseUnavailableError &&
         error.reason === "denied"

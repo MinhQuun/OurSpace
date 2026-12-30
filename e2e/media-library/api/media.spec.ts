@@ -21,6 +21,7 @@ function syntheticVideo(brand: string) {
   return Buffer.concat([
     ftyp,
     mp4Box("moov", mp4Box("trak", mp4Box("mdia", hdlr))),
+    mp4Box("udta", mp4Box("©xyz", Buffer.from("synthetic GPS"))),
     mp4Box("mdat", Buffer.from([1, 2, 3, 4])),
   ]);
 }
@@ -71,6 +72,12 @@ test("video upload HTTP validates MP4 and QuickTime before private storage", asy
       expect(await object.body()).toEqual(bytes);
       expect((await db.query("SELECT mime_type,original_name FROM media_library.media WHERE id=$1", [mediaId])).rows[0]).toEqual({ mime_type: sample.mimeType, original_name: sample.originalName });
 
+      if (sample.mimeType === "video/mp4") {
+        const playback = await request.get(`/api/media/video/${mediaId}`, { headers: headers() });
+        expect(playback.status()).toBe(200);
+        expect((await playback.body()).includes("synthetic GPS")).toBe(false);
+        expect(bytes.includes("synthetic GPS")).toBe(true);
+      }
       const duplicateIntent = { ...intent, commandId: randomUUID(), originalName: `copy-${sample.originalName}` };
       const duplicateStart = await request.post(endpoint, { headers: headers(), data: duplicateIntent });
       expect(duplicateStart.status()).toBe(200);
@@ -708,7 +715,9 @@ test("Next upload HTTP stores real images and preserves private ownership",async
    expect((await request.get(path+"&uploadId="+result.uploadId,{headers:headers()})).status()).toBe(400);
    const put=(data:Buffer,i=0)=>request.put(path,{headers:{...headers(i),"Content-Type":"application/octet-stream"},data});
    expect((await put(bytes,1)).status()).toBe(403);
-   expect((await put(Buffer.alloc(100001))).status()).toBe(413);
+   // The Playwright server permits 300000 bytes. A smaller malformed body fails validation.
+   expect((await put(Buffer.alloc(100001))).status()).toBe(400);
+   expect((await put(Buffer.alloc(300001))).status()).toBe(413);
    expect((await put(Buffer.from("invalid"))).status()).toBe(400);
    const responses=await Promise.all([put(bytes),put(bytes)]);
    expect(responses.map(r=>r.status())).toEqual([200,200]);
@@ -781,7 +790,8 @@ test("Next upload HTTP stores real images and preserves private ownership",async
   const gallery=await request.get("/api/media/list",{headers:headers()});expect(gallery.status()).toBe(200);
   expect(gallery.headers()["cache-control"]).toBe("no-store");
   const galleryData=await gallery.json();expect(galleryData.media).toHaveLength(6);expect(galleryData.nextCursor).toBeNull();
-  expect(Object.keys(galleryData.media[0]).sort()).toEqual(["id","title","mimeType","createdAt","byteSize","timelineDate","timelineMissing"].sort());
+  expect(Object.keys(galleryData.media[0]).sort()).toEqual(["id","title","mimeType","createdAt","byteSize","timelineDate","timelineMissing","capturedAt","accessRole","canDownload"].sort());
+  expect(galleryData.media[0]).toMatchObject({accessRole:"owner",canDownload:true});
   expect(galleryData.media.every((item:{timelineDate:string|null;timelineMissing:boolean})=>item.timelineMissing===(item.timelineDate===null))).toBe(true);
   expect(await (await request.get("/api/media/list",{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
   for(const query of ["?after=bad","?after=","?after=a&after=b","?limit=100"]){expect((await request.get("/api/media/list"+query,{headers:headers()})).status()).toBe(400);}

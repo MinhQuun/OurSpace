@@ -799,3 +799,79 @@ COMMIT;""",self.database)
         self.assertEqual(listing('b'),'0')
         self.assertEqual(sql(f"SELECT app_internal.revoke_media_usage_link(repeat('a',64),'{uuid.uuid4()}','{usage}',true);",self.database),usage)
         self.assertEqual(sql(f"SELECT ((EXISTS(SELECT FROM couple_calendar.events WHERE id='{event}') AND EXISTS(SELECT FROM media_library.media WHERE id='{media}'))::int);",self.database),'1')
+
+    def test_m02_active_grant_precedence_and_dependency_summary(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"""INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour'),
+                   ('{uuid.uuid4()}','{partner}',repeat('b',64),now()+interval '1 hour');""",self.database)
+        def make_space(space_id):
+            inv=str(uuid.uuid4())
+            sql(f"""BEGIN;
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{inv}','{owner}',encode(sha256(convert_to('{inv}','UTF8')),'hex'));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{inv}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{inv}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space_id}','{inv}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space_id}','{owner}',1),('{space_id}','{partner}',2);
+COMMIT;""",self.database)
+        # Ensure S1 UUID sorts before S2 UUID to reproduce the M02-REV-02 bug.
+        s1='00000000-0000-4000-8000-000000000001'
+        s2='ffffffff-ffff-4000-8000-ffffffffffff'
+        make_space(s1)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Grant precedence','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        album=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Precedence album',NULL);",self.database)
+        frozen_only=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Frozen only album',NULL);",self.database)
+        sql(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download)
+            VALUES (gen_random_uuid(),'{media}','{owner}','{partner}','{s1}','editor',true),
+                   (gen_random_uuid(),'{album}','{owner}','{partner}','{s1}','editor',false),
+                   (gen_random_uuid(),'{frozen_only}','{owner}','{partner}','{s1}','editor',false);""",self.database)
+        sql(f"""BEGIN;
+INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at) VALUES ('{s1}','{owner}',now());
+UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{s1}';
+UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{s1}';
+COMMIT;""",self.database)
+        # When only S1 (frozen within 30d) exists, read/download stays allowed while writes stay fenced.
+        self.assertEqual(sql(f"SELECT app_internal.media_actor_can_export('{partner}','{media}');",self.database),'t')
+        self.assertEqual(sql(f"SELECT can_edit FROM app_internal.read_album_detail(repeat('a',64),'{frozen_only}');",self.database),'f')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.trash_album(repeat('a',64),'{uuid.uuid4()}','{frozen_only}',1,true);",self.database)
+        # Reconnect in S2 (active) with viewer + can_download=false (M02-REV-01 + M02-REV-02).
+        make_space(s2)
+        sql(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download)
+            VALUES (gen_random_uuid(),'{media}','{owner}','{partner}','{s2}','viewer',false),
+                   (gen_random_uuid(),'{album}','{owner}','{partner}','{s2}','editor',false);""",self.database)
+        self.assertEqual(sql(f"SELECT app_internal.media_actor_can_export('{partner}','{media}');",self.database),'f')
+        self.assertEqual(sql(f"SELECT app_internal.media_can_download_original(repeat('b',64),'{media}');",self.database),'f')
+        row=json.loads(sql(f"SELECT row_to_json(t)::text FROM app_internal.media_gallery_page(repeat('b',64),NULL,NULL,false,NULL,NULL,NULL,NULL,NULL,NULL,'UTC',NULL,NULL,NULL,'uploaded',NULL,NULL,NULL,NULL,true) t WHERE t.id='{media}';",self.database))
+        self.assertEqual(row['access_role'],'viewer')
+        self.assertEqual(row['can_download'],False)
+        self.assertEqual(sql(f"SELECT can_edit FROM app_internal.read_album_detail(repeat('a',64),'{album}');",self.database),'t')
+        editable=sql(f"SELECT count(*) FROM app_internal.list_editable_album_choices(repeat('a',64),NULL) WHERE id='{album}';",self.database)
+        self.assertEqual(editable,'1')
+        # lock_album_edit / lock_media_edit / add_media_to_album_decision must pick active S2.
+        sql(f"SELECT app_internal.lock_album_edit(repeat('a',64),'{album}');",self.database)
+        sql(f"SELECT app_internal.lock_media_edit(repeat('a',64),'{media}');",self.database)
+        sql(f"SELECT app_internal.add_media_to_album_decision(repeat('a',64),'{uuid.uuid4()}','{album}','{media}','private',NULL,true,false);",self.database)
+        # M02-REV-02: mark S1 archived and verify frozen_only becomes editable/trashable again.
+        sql(f"UPDATE account_platform.couple_spaces SET state='archived' WHERE id='{s1}';",self.database)
+        self.assertEqual(sql(f"SELECT can_edit FROM app_internal.read_album_detail(repeat('a',64),'{frozen_only}');",self.database),'t')
+        sql(f"SELECT app_internal.trash_album(repeat('a',64),'{uuid.uuid4()}','{frozen_only}',1,true);",self.database)
+        # Trash/restore active-context album and media must succeed.
+        sql(f"SELECT app_internal.trash_album(repeat('a',64),'{uuid.uuid4()}','{album}',(SELECT version FROM media_library.albums WHERE id='{album}'),true);",self.database)
+        sql(f"SELECT app_internal.trash_media(repeat('a',64),'{uuid.uuid4()}','{media}',(SELECT version FROM media_library.media WHERE id='{media}'),true);",self.database)
+        # M02-REV-04: revoked link must not warn; active link to trashed Photobook must warn.
+        dep_media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Dependency media','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        event=sql(f"SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Removed event','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);",self.database)
+        usage=sql(f"SELECT app_internal.register_media_usage_link(repeat('a',64),'{uuid.uuid4()}','{dep_media}',NULL,'M05','{event}','{uuid.uuid4()}','event',true);",self.database)
+        sql(f"SELECT app_internal.revoke_media_usage_link(repeat('a',64),'{uuid.uuid4()}','{usage}',true);",self.database)
+        sql(f"SELECT app_internal.trash_calendar_event(repeat('a',64),'{uuid.uuid4()}','{event}',1,'event',true);",self.database)
+        book=sql(f"SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Trashed book',NULL,'portrait');",self.database)
+        page_id=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}';",self.database)
+        sql(f"SELECT app_internal.place_photobook_page_media(repeat('a',64),'{uuid.uuid4()}','{book}','{page_id}',1,'{uuid.uuid4()}','{dep_media}',NULL,true);",self.database)
+        sql(f"SELECT app_internal.trash_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',(SELECT version FROM photobooks.photobooks WHERE id='{book}'),true);",self.database)
+        summary=json.loads(sql(f"SELECT row_to_json(s)::text FROM app_internal.media_dependency_summary(repeat('a',64),'{dep_media}') s;",self.database))
+        self.assertNotIn('event',summary['missing_types'])
+        self.assertIn('photobook_page',summary['missing_types'])

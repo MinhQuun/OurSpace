@@ -1,5 +1,45 @@
 import { test, expect, create, write, clickSave } from "./fixture";
 
+test("Home selects the first five plans by instant across time zones", async ({
+  page,
+  pair: { other },
+}) => {
+  const place = await create(page, "Hẹn hai múi giờ");
+  const day = `${new Date().getUTCFullYear() + 1}-01-04`;
+  const ids: string[] = [];
+  for (const [i, name] of ["A", "B", "C", "D", "E", "F"].entries()) {
+    const id = await write(page, { op: "plan", place, name });
+    const hour = i === 0 ? "19" : String(7 + i).padStart(2, "0");
+    await write(page, {
+      op: "plan.schedule",
+      id,
+      version: 1,
+      timing: {
+        kind: "timed",
+        startLocal: `${day}T${hour}:00`,
+        timeZone: i === 0 ? "Asia/Ho_Chi_Minh" : "America/New_York",
+      },
+    });
+    ids.push(id);
+  }
+  const overview = "/api/places?view=overview";
+  const response = await page.request.get(overview);
+  expect(response.status()).toBe(200);
+  const plans = (await response.json()).upcoming as { id: string }[];
+  expect(plans.map((plan) => plan.id)).toEqual(ids.slice(0, 5));
+  expect((await (await other.request.get(overview)).json()).upcoming).toEqual([]);
+
+  await page.goto("/places");
+  const home = page.getByRole("region", { name: "Tổng quan địa điểm" });
+  const links = home.getByRole("link", { name: /^Mở lịch ·/ });
+  await expect(links).toHaveCount(5);
+  for (const [index, id] of ids.slice(0, 5).entries()) {
+    await expect(links.nth(index)).toHaveAttribute("href", "/places/plans?id=" + id);
+  }
+  await expect(home.getByText(/19:00.*Asia\/Ho_Chi_Minh/)).toBeVisible();
+  await expect(home.getByText(/08:00.*America\/New_York/)).toBeVisible();
+});
+
 test("Home previews use current visibility and canonical plan time", async ({
   page,
   pair: { other },

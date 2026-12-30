@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { UnsupportedVideoPlaybackError } from "@/modules/media-library/media/videos/validate-video";
 import { mediaVideoHandler } from "./media-preview-http.server";
 
 vi.mock("server-only", () => ({}));
@@ -63,7 +64,11 @@ describe("private media video HTTP", () => {
     const missing = await f.handler(request(), id);
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({ error: "not_found" });
-    expect(f.read).toHaveBeenCalledTimes(1);
+    f.read.mockRejectedValueOnce(new UnsupportedVideoPlaybackError());
+    const unsupported = await f.handler(request(), id);
+    expect(unsupported.status).toBe(415);
+    expect(await unsupported.json()).toEqual({ error: "playback_unsupported" });
+    expect(f.read).toHaveBeenCalledTimes(2);
   });
 
   it("rejects cross-origin, malformed, and range requests", async () => {

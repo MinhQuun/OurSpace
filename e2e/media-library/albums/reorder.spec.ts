@@ -67,7 +67,7 @@ test("album reorder controls load every readable page and retry safely", async (
     await db.query(
       `WITH ranked AS (
         SELECT media.id,row_number() OVER (ORDER BY media.title)::integer AS ordinal
-        FROM media_library.album_items JOIN media_library.media ON media.id=media_album.media_id
+        FROM media_library.album_items JOIN media_library.media ON media.id=album_items.media_id
         WHERE album_id=$1
       )
       UPDATE media_library.album_items ma SET position=CASE WHEN ranked.id=$2 THEN 2 ELSE ranked.ordinal*2-1 END
@@ -76,7 +76,7 @@ test("album reorder controls load every readable page and retry safely", async (
     );
     const initial = (
       await db.query(
-        "SELECT id,title,position FROM media_library.album_items JOIN media_library.media ON media.id=media_album.media_id WHERE album_id=$1 AND media.title LIKE 'Reorder fixture '||$2||' %' ORDER BY position",
+        "SELECT id,title,position FROM media_library.album_items JOIN media_library.media ON media.id=album_items.media_id WHERE album_id=$1 AND media.title LIKE 'Reorder fixture '||$2||' %' ORDER BY position",
         [album, marker],
       )
     ).rows;
@@ -163,7 +163,7 @@ test("album reorder controls load every readable page and retry safely", async (
 
     const persisted = (
       await db.query(
-        "SELECT media.title,media_album.position FROM media_library.album_items JOIN media_library.media ON media.id=media_album.media_id WHERE album_id=$1 AND (media.title LIKE 'Reorder fixture '||$2||' %' OR media.id=$3) ORDER BY position",
+        "SELECT media.title,album_items.position FROM media_library.album_items JOIN media_library.media ON media.id=album_items.media_id WHERE album_id=$1 AND (media.title LIKE 'Reorder fixture '||$2||' %' OR media.id=$3) ORDER BY position",
         [album, marker, hiddenMedia],
       )
     ).rows;

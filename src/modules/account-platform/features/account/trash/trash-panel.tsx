@@ -192,9 +192,24 @@ export default function TrashPanel() {
         throw new Error("uncertain result");
       setPending(null);
       setItems((list) => list.filter((item) => item.id !== itemId));
+      const restored = items.find((item) => item.id === itemId);
+      let warning = "";
+      if (kind === "restore" && restored?.source_module === "M02" && restored.source_type === "media") {
+        try {
+          const check = await fetch("/api/media/detail/" + restored.source_id, { cache: "no-store" });
+          if (!check.ok) throw new Error();
+          const { missingTypes } = await check.json() as { missingTypes: string[] };
+          if (missingTypes.length) {
+            const { describeUsage } = await import("@/modules/media-library/features/media/viewer/usage");
+            warning = " Không thể khôi phục liên kết đã xóa với " + describeUsage(missingTypes) + ".";
+          }
+        } catch {
+          warning = " Chưa kiểm tra được các liên kết. Hãy mở lại media để kiểm tra.";
+        }
+      }
       setMessage(
         kind === "restore"
-          ? "Đã khôi phục nội dung."
+          ? "Đã khôi phục nội dung." + warning
           : "Đã xử lý xóa vĩnh viễn theo quy tắc của phân hệ nguồn.",
       );
     } catch {
