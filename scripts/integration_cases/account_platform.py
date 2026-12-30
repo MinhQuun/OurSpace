@@ -1,6 +1,4 @@
 from .db_common import (
-    Path,
-    ROOT,
     ThreadPoolExecutor,
     base64,
     hashlib,
@@ -11,7 +9,6 @@ from .db_common import (
     seed,
     sql,
     subprocess,
-    tempfile,
     time,
     uuid,
 )
@@ -740,38 +737,30 @@ VALUES ('{uuid.uuid4()}','{owner}',repeat('{digest}',64),clock_timestamp()+inter
         self.assertEqual(sql("SELECT app_internal.session_actor(repeat('c',64));", self.database), other)
 
     def test_domain_schema_upgrade_preserves_existing_accounts_and_acl(self):
-        migrations = ROOT / 'db/migrations'
-        cutover = '0256_platform_rename_domain_schemas.sql'
-        with tempfile.TemporaryDirectory() as directory:
-            baseline = Path(directory)
-            for path in migrations.glob('*.sql'):
-                if path.name < cutover:
-                    (baseline / path.name).write_bytes(path.read_bytes())
-            migrate(baseline, self.database)
-            account = str(uuid.uuid4())
-            sql(f"INSERT INTO m10.accounts(id) VALUES ('{account}');", self.database)
-            history = f"SELECT name, checksum FROM app_migrations.history WHERE name < '{cutover}' ORDER BY name"
-            checksums = sql(history, self.database)
+        migrate(database=self.database)
+        account = str(uuid.uuid4())
+        sql(f"INSERT INTO account_platform.accounts(id) VALUES ('{account}');", self.database)
 
-            def table_identity(table):
-                return sql(f"""
-                    SELECT oid, relowner, relacl, relrowsecurity, relforcerowsecurity
-                    FROM pg_class WHERE oid = '{table}'::regclass;
-                """, self.database)
+        def identities():
+            return sql("""
+                SELECT oid, relowner, relacl, relrowsecurity, relforcerowsecurity
+                FROM pg_class WHERE oid IN (
+                    'account_platform.accounts'::regclass,
+                    'media_library.albums'::regclass,
+                    'media_library.album_items'::regclass
+                ) ORDER BY oid;
+            """, self.database)
 
-            before = [table_identity(table) for table in ('m10.accounts', 'm02.album', 'm02.media_album')]
-            (baseline / cutover).write_bytes((migrations / cutover).read_bytes())
-            migrate(baseline, self.database)
-            migrate(baseline, self.database)
-            after = [table_identity(table) for table in (
-                'account_platform.accounts', 'media_library.albums', 'media_library.album_items'
-            )]
-            self.assertEqual(after, before)
-            self.assertEqual(sql(history, self.database), checksums)
-            self.assertEqual(sql("SELECT id FROM account_platform.accounts;", self.database), account)
-            self.assertEqual(sql("SELECT count(*) FROM pg_namespace WHERE nspname ~ '^m(0[1-9]|10)$';", self.database), '0')
-            self.assertEqual(sql("SELECT count(*) FROM pg_trigger WHERE tgname = 'album_items_position_before_insert';", self.database), '1')
-            self.assertEqual(sql("SELECT count(*) FROM pg_trigger WHERE tgname = 'media_album_position_before_insert';", self.database), '0')
+        history = "SELECT name, checksum FROM app_migrations.history ORDER BY name"
+        before = identities()
+        checksums = sql(history, self.database)
+        migrate(database=self.database)
+        self.assertEqual(identities(), before)
+        self.assertEqual(sql(history, self.database), checksums)
+        self.assertEqual(sql("SELECT id FROM account_platform.accounts;", self.database), account)
+        self.assertEqual(sql("SELECT count(*) FROM pg_namespace WHERE nspname ~ '^m(0[1-9]|10)$';", self.database), '0')
+        self.assertEqual(sql("SELECT count(*) FROM pg_trigger WHERE tgname = 'album_items_position_before_insert';", self.database), '1')
+        self.assertEqual(sql("SELECT count(*) FROM pg_trigger WHERE tgname = 'media_album_position_before_insert';", self.database), '0')
 
     def test_unprivileged_actor_cannot_read_seeded_accounts(self):
         migrate(database=self.database)

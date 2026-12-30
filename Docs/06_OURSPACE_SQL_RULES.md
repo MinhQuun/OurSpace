@@ -1,4 +1,30 @@
-# Quy tắc đặt tên SQL của OurSpace
+# Quy tắc tổ chức và đặt tên SQL của OurSpace
+
+## Đọc và sửa SQL
+
+Mở [hướng dẫn PostgreSQL](../db/README.md) để dựng database, tra cứu theo nghiệp vụ và xử lý khi gặp lịch sử cũ.
+
+| Phần cần đọc | Vị trí tại mốc khởi tạo |
+| --- | --- |
+| Schema, extension, vai trò, hàm dùng trong `DEFAULT` và `CHECK` | [bootstrap.sql](../db/schema/bootstrap.sql) |
+| Toàn bộ bảng ứng dụng, cột, PK, UNIQUE và CHECK | [tables.sql](../db/schema/tables.sql) |
+| Dữ liệu chính sách bắt buộc | [reference_data.sql](../db/schema/reference_data.sql) |
+| Hàm theo chức năng | `db/modules/<nghiep_vu>/functions/` |
+| Khóa ngoại, index, trigger, view, quyền và RLS | `foreign_keys.sql`, `indexes.sql`, `triggers.sql`, `views.sql`, `permissions.sql` tại phân hệ sở hữu hoặc `db/schema/` cho phần dùng chung |
+| Dữ liệu mẫu local | [local_accounts.sql](../db/seeds/local_accounts.sql) |
+| Thứ tự thực thi | [manifest.json](../db/manifest.json) |
+
+- Một file tạo bảng chung cho toàn bộ ứng dụng. Chia mục theo schema, sắp bảng theo tên và ghi đầy đủ `CREATE TABLE schema.ten_bang`. Trình chạy tự tạo riêng bảng kỹ thuật `app_migrations.history`.
+- Nhóm hàm cùng nghiệp vụ, tách nhóm đọc và ghi khi đủ lớn. Ví dụ [đọc album](../db/modules/media_library/functions/album_reads.sql) và [ghi album](../db/modules/media_library/functions/album_writes.sql). Thư mục không làm thay đổi tên schema của hàm.
+- Khóa ngoại thuộc phân hệ của bảng chứa cột tham chiếu. Nạp sau khi các bảng và khóa đích đã tồn tại. Đặt helper dùng trong định nghĩa cột trước bảng. Giữ kiểm tra thân hàm của PostgreSQL khi nạp.
+- Tạo file khi có nội dung. Khi thư mục có khoảng 10 file trực tiếp, rà lại nhóm nghiệp vụ trước khi chia nhỏ. Không tạo một file cho mỗi hàm.
+- **Sau khi chốt mốc khởi tạo**, mọi thay đổi tiếp theo dùng migration bổ sung. Tra thêm các migration sau mốc hoặc catalog đang chạy để biết cấu trúc mới nhất.
+
+## Định dạng
+
+- Dùng UTF-8, thụt 4 dấu cách như `.editorconfig`, viết hoa từ khóa SQL và ưu tiên dòng tối đa 100 ký tự. Giữ nguyên chuỗi, SQL động và tên được trích dẫn nếu ngắt dòng có thể đổi kết quả.
+- Mỗi cột và ràng buộc dài nằm trên dòng riêng. Tách mệnh đề truy vấn lớn, tham số dài và nhánh điều kiện. Dùng dòng trống giữa các khối logic.
+- Ghi chú lý do của ràng buộc hoặc phụ thuộc khó thấy. Không dùng số migration làm tên file trong bộ khởi tạo.
 
 ## Tìm đối tượng trong DataGrip
 
@@ -35,7 +61,7 @@ Chọn schema theo nghiệp vụ rồi mở **Tables**. Ví dụ, `couple_calend
 | `m02.media_album` | `media_library.album_items` |
 | `m05.event_attendance.invited_by` | `couple_calendar.event_attendance.invited_by_account_id` |
 | Các bảng còn lại trong schema M01–M10 | Thay phần schema theo bảng trên, giữ tên bảng và cột |
-| Các index có tiền tố mã phân hệ và constraint liên quan đến tên đã đổi | Tra từng cặp trong [migration 0256](../db/migrations/0256_platform_rename_domain_schemas.sql) |
+| Các index có tiền tố mã phân hệ và constraint liên quan đến tên đã đổi | Tra từng cặp trong [migration 0256 ở lịch sử Git](https://github.com/MinhQuun/OurSpace/blob/98863d89d18eee82b6ac9f0af77e80791976338e/db/migrations/0256_platform_rename_domain_schemas.sql) |
 
 Tên hàm RPC, tham số, trường kết quả và các mã có giá trị lưu trữ như `m10.account_profile_preferences` thuộc hợp đồng với client hoặc dữ liệu đã ghi. Khi tìm tên cũ, kiểm tra ngữ cảnh trước khi thay.
 
@@ -43,7 +69,7 @@ Một số trường cũ như `uploaded_by`, `created_by` và `updated_by` cũng
 
 ## Nâng cấp và bàn giao
 
-1. Dùng migration bổ sung. Runner dùng tên file và SHA-256 để nhận diện migration đã chạy. Giữ nguyên các file lịch sử. Gói phát hành 0256 cần chứa cả 0254 (tên người tham dự) và 0255 (thời hạn khóa phần tử) để các định nghĩa trước khi đổi schema được áp dụng theo thứ tự.
+1. Trình chạy xác minh SHA-256 cho `0000_ourspace_baseline` và từng migration phát sinh. Giữ nguyên file, đường dẫn và thứ tự đã áp dụng. Chỉ thêm file mới trực tiếp trong `db/migrations/`, bắt đầu từ `0001` của chuỗi mới. Dùng database trống khi chuyển từ chuỗi 431 file trước triển khai. Không trộn hai lịch sử hoặc sửa checksum đã ghi.
 2. Khi đổi tên, kiểm tra catalog, thân hàm SQL/PLpgSQL, câu lệnh động, trigger, quyền, RLS, `search_path`, provisioning, seed, fixture và nơi gọi. Giữ quyền sở hữu và danh sách quyền thực thi khi cập nhật hàm.
 3. Kiểm tra cả cài mới và nâng cấp từ dữ liệu mẫu trên database riêng. Chạy lại migration để kiểm tra khả năng lặp. Kiểm tra luồng cho phép và từ chối bằng role runtime.
 4. Khi phát hành, dừng tiếp nhận truy vấn từ phiên bản cũ, chờ giao dịch đang chạy hoàn tất, áp dụng migration rồi khởi động ứng dụng và worker tương ứng. Xác minh luồng đọc/ghi trước khi mở lại lưu lượng. Nếu migration lỗi, runner rollback giao dịch. Nếu cần quay lui sau commit, dùng bản sao lưu đã xác minh hoặc migration đảo chiều đi kèm phiên bản ứng dụng phù hợp.

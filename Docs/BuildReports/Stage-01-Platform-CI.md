@@ -116,3 +116,35 @@ Acceptance: real local Auth service and SMTP capture inbox, mandatory email conf
 - SQL trong function/PLpgSQL, code ứng dụng, script cấp quyền, seed, fixture và E2E được chuyển đồng bộ. Giữ `m10.account_profile_preferences` vì đây là mã section của dữ liệu xuất, không phải tên schema SQL. URL và trường JSON API không đổi.
 - Kiểm thử mục tiêu về nâng cấp, quyền và dữ liệu đạt; `npm run test:database` đạt 8/8. Lượt hồi quy PostgreSQL đầu tiên bắt đầu trước khi hoàn tất sửa fixture nên có 8 lỗi trong 102 ca; chạy lại riêng 8 ca trên bản mã cuối đạt 8/8. Working tree tổng hợp đạt **103/103** (`python scripts/integration_db.py`, 1.147 giây), gồm một ca M01 chưa thuộc commit SQL này. Trên checkout chỉ gồm commit SQL, ca nâng cấp 0256 đạt 1/1, lint và typecheck đạt; build ở checkout tách riêng bị giới hạn bởi việc Turbopack không nạp `node_modules` dùng qua junction. Build ở working tree gốc và `git diff --check` đều đạt.
 - E2E trên database thử nghiệm sau đổi tên: profile desktop/mobile 2/2, media picker + calendar Month + photobook library 5/5. Nhóm calendar attendance + album library đạt 16/18; hai assertion về album hết hạn không đạt cả trước lẫn sau migration 0256. Truy vấn `list_trashed_items` cho cùng kết quả ở hai mốc, nên đây là sai lệch kỳ vọng test đã có, chưa được coi là lỗi do đổi tên SQL.
+
+<a id="sql-baseline"></a>
+
+## 30/12/2026 · Khởi tạo lại PostgreSQL theo nghiệp vụ
+
+Ứng dụng chưa triển khai. Phạm vi chuyển đổi gồm SQL, trình chạy, kiểm thử và tài liệu vận hành. Không có yêu cầu chuyển dữ liệu local cũ. Không thay đổi URL, hợp đồng RPC hay trường JSON.
+
+- [Chuỗi trước chuyển đổi](https://github.com/MinhQuun/OurSpace/tree/98863d89d18eee82b6ac9f0af77e80791976338e/db/migrations) gồm 431 migration, trong đó có hai file cùng số 0055. Đã kiểm tra nội dung cả 431 file với Git sau khi chuẩn hóa xuống dòng. Bản hiện tại có [125 file khởi tạo](../../db/manifest.json) và một file seed local, giảm từ 432 xuống 126 file SQL.
+- [Một file tạo bảng](../../db/schema/tables.sql) chứa 202 bảng của 10 phân hệ và phần dùng chung. Trình chạy tự tạo bảng lịch sử riêng. Bộ SQL gồm 859 hàm, 426 khóa ngoại, 124 index độc lập, 111 trigger và 4 view. Thứ tự nạp cho phép PostgreSQL kiểm tra thân hàm ngay khi tạo.
+- [Trình chạy](../../scripts/migrate_db.py) ghi một mốc `0000_ourspace_baseline` có SHA-256 `8bad6b17058d9d27df6107251324648889da6e4ff049d34ae7fd867eec78dcbf`. Migration mới được ghi riêng. Kiểm thử CI kiểm tra checksum của bộ khởi tạo và chạy lại sau seed. Cách dựng lại và quay lui có trong [db/README.md](../../db/README.md).
+
+### Đối chiếu PostgreSQL 17
+
+Dựng A từ 431 file cũ và B từ manifest mới. So sánh 3.052 mục trong bản xuất cấu trúc, loại trừ schema lịch sử. Đối chiếu chữ ký và các token của thân hàm sau khi chuẩn hóa cách trình bày. Tám ràng buộc CHECK khác dấu ngoặc do PostgreSQL chuẩn hóa biểu thức AND. Cây cú pháp của các bảng trùng nhau. Không còn sai khác chưa giải thích.
+
+- Trước seed có 132 dòng dữ liệu nền và một trạng thái sequence. Sau seed và cấp quyền runtime có 191 dòng và một trạng thái sequence. Hai bản khớp khi loại trừ thời điểm tạo tài khoản mẫu và thời điểm cập nhật danh mục mặc định do database sinh.
+- So sánh chủ sở hữu và quyền hiệu lực trước và sau khi cấp quyền runtime trên 1.494 mục. Dùng quyền mặc định PostgreSQL cho ACL trống. Kiểm tra RLS và quyền gọi hàm qua vai trò ứng dụng.
+- Cài mới riêng trong container PostgreSQL 17 chưa có `ourspace_runtime`, chạy lại với CRLF và đối chiếu lại cấu trúc cùng dữ liệu nền. Cùng checksum, chỉ một dòng lịch sử. Trình chạy từ chối A có lịch sử cũ.
+- Local trước chuyển đổi có 178 bản ghi tới 0184. Đã đổi tên thành `ourspace_legacy_98863d89` và dựng mới `ourspace`, giữ nguyên volume và dịch vụ lưu trữ.
+
+### Kiểm tra tại máy phát triển
+
+- Tám ca mục tiêu đạt, gồm chạy đồng thời, thay đổi checksum, lịch sử cũ, LF, nâng cấp có dữ liệu, ACL, tính toàn vẹn của kết quả xuất và rollback.
+- Kiểm thử phục hồi M01, M05, M08, M09, M10 đạt. Bộ kiểm tra tệp phục hồi đạt 5/5. Mỗi bản khôi phục có 203 bảng kể cả lịch sử, một mốc SQL.
+- Lint, typecheck và build đạt. Kiểm thử Python đạt 25/25. Lượt unit đầu có hai ca HEIC và Storage vượt 5 giây khi chạy đồng thời. Chạy lại toàn bộ bằng `npm test -- --maxWorkers=2` đạt 426/426 với giới hạn thời gian cũ.
+- Smoke 4/4, database 8/8, môi trường xác thực 3/3, Auth 17/17 và Auth HTTP/UI 73/73 đạt. `node scripts/check_quality.mjs` xác minh cấu hình Quality sau khi thêm bước chạy lại migration (8 workers, 20 single-run gates, 242 cặp media/project + 1 failure probe).
+- Đã bổ sung ca `test_untracked_schema_is_rejected` trong `scripts/integration_cases/platform.py` để xác minh database có schema ứng dụng nhưng thiếu `app_migrations.history` bị từ chối nguyên trạng. Đối chiếu danh mục so với `98863d89`: tổng số ca PostgreSQL tăng từ 275 lên 278 (+3 ca bảo vệ baseline mới, không mất ca nào).
+- Cả 4 nhóm PostgreSQL CI (`python scripts/quality_postgres.py 1..4`) đạt **278/278** (0 lỗi, 0 bỏ qua): shard 1 **77/77** (1.306s, gồm 2 POC realtime/WebSocket M01), shard 2 **57/57** (719s), shard 3 **71/71** (915s), shard 4 **73/73** (706s).
+- Kiểm tra `e2e-content` trên database `ourspace` dựng mới sạch (`db:migrate` → `db:seed` → `db:migrate` → `db:runtime`): failure probe đạt (`CI_FAILURE_PROBE_ASSERTION_REACHED`, exit `1`); Photobook **32/32**, Diary **10/10**, book-sharing **2/2**, Food & Places **40/40**, Travel Planner **24/24** (tổng **108/108**).
+- Kiểm tra `e2e-business` trên database `ourspace` dựng mới sạch: Couple Calendar **42/42**, Special Moments M08 **12/12**, Bucket List & Budget Savings **72/72**, Couple Interaction M09 **8/8** (tổng **134/134**). Tổng `e2e-content` + `e2e-business` khớp chính xác **242/242** cặp test/project do `check_quality.mjs` liệt kê.
+- Kiểm tra bảo mật tĩnh: `python scripts/audit_repository.py` quét 8.702 blobs (`findings: []`, chỉ còn 3 mục binary media lịch sử chờ rà thủ công); `npm audit --omit=dev --audit-level=high` exit `0` (0 lỗi high/critical; 1 cảnh báo moderate ở `semver`).
+- Dựng lại sạch `ourspace` lần cuối từ `template0` (`db:migrate` → `db:seed` → `db:migrate` → `db:runtime`): 1 dòng `0000_ourspace_baseline` đúng SHA-256, 207 đối tượng (203 bảng gồm lịch sử + 4 view), 2 tài khoản mẫu; giữ nguyên `ourspace_legacy_98863d89`.

@@ -916,7 +916,7 @@ class PhotobooksLibraryCases:
         self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{draft}';",self.database),'draft')
 
     def test_m01_migrations_accept_lf_transport_and_checksum_replay(self):
-        from migrate_db import migration_sql
+        from migrate_db import BASELINE, migration_sql
 
         # Binary stdin reproduces Linux LF transport on Windows hosts too.
         statement = migration_sql(ROOT / 'db/migrations').encode('utf-8')
@@ -929,11 +929,9 @@ class PhotobooksLibraryCases:
             subprocess.run(command, input=statement, check=True, capture_output=True)
         seed(self.database)
         self.assertEqual(sql(
-            "SELECT count(*) FROM app_migrations.history WHERE name IN "
-            "('0243_m01_fence_canvas_element_recovery.sql',"
-            "'0255_m01_element_lease_wall_clock_expiry.sql');",
+            f"SELECT count(*) FROM app_migrations.history WHERE name = '{BASELINE}';",
             self.database,
-        ), '2')
+        ), '1')
         self.assertEqual(sql(
             "SELECT to_regclass('photobooks.pages') IS NOT NULL;",
             self.database,

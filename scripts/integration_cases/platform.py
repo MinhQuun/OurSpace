@@ -122,37 +122,56 @@ class PlatformCases:
         self.assertEqual(sql('SELECT json_agg(p) FROM account_platform.profiles p;',self.database),before)
 
     def test_unimplemented_jobs_cannot_report_completion(self):
-        # Apply the historical migrations first to reproduce the false-success rows.
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory)
-            for source in sorted((ROOT / 'db' / 'migrations').glob('*.sql')):
-                if source.name < '0079':
-                    (target / source.name).write_bytes(source.read_bytes())
-            migrate(directory=target, database=self.database)
-        # This fixture runs against 0078, before the domain schema rename.
-        actor = '10000000-0000-4000-8000-000000000001'
-        sql(f"""INSERT INTO m10.accounts(id) VALUES ('{actor}');
-            UPDATE m10.accounts SET state='active' WHERE id='{actor}';
-            INSERT INTO m10.sessions(id,account_id,token_hash,expires_at)
-            VALUES ('{uuid.uuid4()}','{actor}',repeat('a',64),now()+interval '1 hour');""",
-            self.database)
-        export = sql(f"SELECT app_internal.create_export_job(repeat('a',64),'{uuid.uuid4()}','personal');", self.database)
-        backup = sql(f"SELECT app_internal.create_backup_job(repeat('a',64),'{uuid.uuid4()}','personal');", self.database)
-        restore = sql(f"SELECT app_internal.create_restore_job(repeat('a',64),'{uuid.uuid4()}','full_system','{backup}');", self.database)
+        # The baseline has real writers. A completed job must have an artifact.
         migrate(database=self.database)
-        for table, identifier in [('export_jobs',export),('backup_jobs',backup),('restore_jobs',restore)]:
-            self.assertEqual(sql(f"SELECT status||':'||(result_ref IS NULL)::text||':'||(completed_at IS NULL)::text FROM account_platform.{table} WHERE id='{identifier}';", self.database), 'failed:true:true')
-        # After Stage 13.07 (0420), personal export/backup/restore jobs are implemented with real manifests;
-        # invalid scope requests (no Space for shared, scope mismatch on restore) must still fail closed.
+        actor = '10000000-0000-4000-8000-000000000001'
+        sql(f"""
+            INSERT INTO account_platform.accounts(id) VALUES ('{actor}');
+            UPDATE account_platform.accounts SET state = 'active' WHERE id = '{actor}';
+            INSERT INTO account_platform.sessions(id, account_id, token_hash, expires_at)
+            VALUES ('{uuid.uuid4()}', '{actor}', repeat('a',64), now()+interval '1 hour');
+        """, self.database)
         role = 'jobs_probe_' + uuid.uuid4().hex
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_export_job(text,uuid,text),app_internal.create_backup_job(text,uuid,text),app_internal.create_restore_job(text,uuid,text,uuid) TO {role};", self.database)
+        sql(f"""
+            CREATE ROLE {role} NOLOGIN;
+            GRANT USAGE ON SCHEMA app_internal TO {role};
+            GRANT EXECUTE ON FUNCTION
+                app_internal.create_export_job(text, uuid, text),
+                app_internal.create_backup_job(text, uuid, text),
+                app_internal.create_restore_job(text, uuid, text, uuid)
+            TO {role};
+        """, self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
-        real_export = sql(f"SET ROLE {role}; SELECT app_internal.create_export_job(repeat('a',64),'{uuid.uuid4()}','personal');", self.database)
-        real_backup = sql(f"SET ROLE {role}; SELECT app_internal.create_backup_job(repeat('a',64),'{uuid.uuid4()}','personal');", self.database)
-        real_restore = sql(f"SET ROLE {role}; SELECT app_internal.create_restore_job(repeat('a',64),'{uuid.uuid4()}','personal','{real_backup}');", self.database)
-        self.assertEqual(sql(f"SELECT status||':'||(result_ref IS NOT NULL)::text FROM account_platform.export_jobs WHERE id='{real_export}';", self.database), 'completed:true')
-        self.assertEqual(sql(f"SELECT status||':'||(result_ref IS NOT NULL)::text FROM account_platform.backup_jobs WHERE id='{real_backup}';", self.database), 'completed:true')
-        self.assertEqual(sql(f"SELECT status||':'||integrity_verified::text FROM account_platform.restore_jobs WHERE id='{real_restore}';", self.database), 'completed:true')
+
+        def create(kind, source=''):
+            return sql(f"""
+                SET ROLE {role};
+                SELECT app_internal.create_{kind}_job(
+                    repeat('a', 64), '{uuid.uuid4()}', 'personal'{source}
+                );
+            """, self.database)
+
+        real_export = create('export')
+        real_backup = create('backup')
+        real_restore = create('restore', f", '{real_backup}'")
+        migrate(database=self.database)
+        for kind, identifier in (('export', real_export), ('backup', real_backup)):
+            self.assertEqual(sql(f"""
+                SELECT count(*)
+                FROM account_platform.{kind}_jobs j
+                JOIN account_platform.{kind}_manifests m ON m.job_id = j.id
+                WHERE j.id = '{identifier}' AND j.status = 'completed'
+                  AND j.completed_at IS NOT NULL AND j.result_ref <> j.id::text
+                  AND j.result_ref = m.manifest_sha256;
+            """, self.database), '1')
+        self.assertEqual(sql(f"""
+            SELECT count(*)
+            FROM account_platform.restore_jobs j
+            JOIN account_platform.backup_manifests m ON m.job_id = j.source_job_id
+            WHERE j.id = '{real_restore}' AND j.status = 'completed'
+              AND j.integrity_verified AND j.completed_at IS NOT NULL
+              AND j.result_ref = m.manifest_sha256;
+        """, self.database), '1')
         for bad_stmt in [
             f"SELECT app_internal.create_export_job(repeat('a',64),'{uuid.uuid4()}','shared');",
             f"SELECT app_internal.create_backup_job(repeat('a',64),'{uuid.uuid4()}','shared');",
@@ -788,7 +807,7 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.mfa_enrollments; RO
             for result in results:
                 result.result()
         migrate(database=self.database)
-        self.assertEqual(sql('SELECT count(*) FROM app_migrations.history;', self.database), str(len(list((ROOT / 'db/migrations').glob('*.sql')))))
+        self.assertEqual(sql('SELECT count(*) FROM app_migrations.history;', self.database), str(1 + len(list((ROOT / 'db/migrations').glob('*.sql')))))
         schemas = sql("""
             SELECT nspname FROM pg_namespace WHERE nspname IN (
                 'photobooks', 'media_library', 'food_places', 'travel_planner',
@@ -800,11 +819,62 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.mfa_enrollments; RO
 
     def test_changed_migration_rejected(self):
         migrate(database=self.database)
+        seed(self.database)
         with tempfile.TemporaryDirectory() as directory:
-            Path(directory, '0001_module_schemas.sql').write_text('SELECT 42;', encoding='utf-8')
-            with self.assertRaises(subprocess.CalledProcessError):
-                migrate(directory, self.database)
-        self.assertEqual(sql('SELECT count(*) FROM app_migrations.history;', self.database), str(len(list((ROOT / 'db/migrations').glob('*.sql')))))
+            target = Path(directory)
+            for path in (ROOT / 'db/migrations').glob('*.sql'):
+                (target / path.name).write_bytes(path.read_bytes())
+            probe = target / '9999_test_once.sql'
+            probe.write_text('CREATE TABLE public.test_once (id INTEGER);', encoding='utf-8')
+            migrate(target, self.database)
+            migrate(target, self.database)
+            probe.write_text('SELECT 42;', encoding='utf-8')
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                migrate(target, self.database)
+            self.assertIn('checksum changed', caught.exception.stderr)
+            self.assertEqual(sql('SELECT count(*) FROM account_platform.accounts;', self.database), '2')
+            self.assertEqual(sql(
+                "SELECT count(*) FROM app_migrations.history WHERE name='9999_test_once.sql';",
+                self.database,
+            ), '1')
+
+    def test_legacy_history_is_rejected(self):
+        sql("""
+            CREATE SCHEMA app_migrations;
+            CREATE TABLE app_migrations.history (
+                name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ
+            );
+            INSERT INTO app_migrations.history VALUES ('0001_old.sql', 'original', now());
+        """, self.database)
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            migrate(database=self.database)
+        self.assertIn('Legacy or untracked', caught.exception.stderr)
+        self.assertEqual(sql('SELECT checksum FROM app_migrations.history;', self.database), 'original')
+
+    def test_untracked_schema_is_rejected(self):
+        sql('CREATE SCHEMA account_platform;', self.database)
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            migrate(database=self.database)
+        self.assertIn('Legacy or untracked', caught.exception.stderr)
+        self.assertEqual(sql("SELECT count(*) FROM pg_namespace WHERE nspname = 'app_migrations';", self.database), '0')
+        self.assertEqual(sql("SELECT count(*) FROM pg_namespace WHERE nspname = 'account_platform';", self.database), '1')
+
+    def test_changed_baseline_rejected(self):
+        from migrate_db import migration_sql
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'schema').mkdir()
+            (root / 'manifest.json').write_text('["schema/base.sql"]', encoding='utf-8')
+            probe = root / 'schema/base.sql'
+            probe.write_text('CREATE TABLE public.test_base (id INTEGER);', encoding='utf-8')
+            pending = root / 'migrations'
+            pending.mkdir()
+            sql(migration_sql(pending, root=root), self.database)
+            probe.write_text('SELECT 42;', encoding='utf-8')
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                sql(migration_sql(pending, root=root), self.database)
+            self.assertIn('checksum changed', caught.exception.stderr)
 
     def test_seed_repeatable_preserves_changes_and_pending_verification(self):
         migrate(database=self.database)

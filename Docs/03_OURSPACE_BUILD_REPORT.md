@@ -1,5 +1,7 @@
 # Our Space — Build Report Index
 
+**PostgreSQL · 30/12/2026** · [Mốc khởi tạo và kiểm tra tương đương](BuildReports/Stage-01-Platform-CI.md#sql-baseline) · [Tra 202 bảng theo phân hệ](../db/README.md). Database cũ trước triển khai cần được tách riêng khi dựng local mới.
+
 **Stage 04 · DONE · 04.148** · Source 04.147 đã push và đối chiếu với origin/master tại `6d67fe34ed31efb4d74e4f8399be08deb45d7413`. [Quality #810](https://github.com/MinhQuun/OurSpace/actions/runs/52659498702) lần 1 đạt 9/9 trong 12 phút 04 giây. Ba reviewer chấp nhận implementation M02. Export production vẫn bị chặn.
 
 04.146 · PUSHED `8f6c558bfcc90d8005e16dae2e459a2737ad4154` · HEAD và origin/master trùng. [Quality #809](https://github.com/MinhQuun/OurSpace/actions/runs/52646411414) PASS 9/9 (14m11s). Review độc lập `CHANGES_REQUIRED` (`M02-REV-01..06`).
