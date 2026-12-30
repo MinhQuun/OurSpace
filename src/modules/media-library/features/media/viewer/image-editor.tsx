@@ -64,6 +64,8 @@ export default function ImageEditor({
   } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const variantObjectUrl = useRef("");
+  const variantRequestId = useRef(0);
+  const variantAbort = useRef<AbortController | null>(null);
   const dirty =
     Boolean(
       editing && JSON.stringify(recipe) !== JSON.stringify(initialRecipe()),
@@ -202,6 +204,9 @@ export default function ImageEditor({
 
   useEffect(
     () => () => {
+      variantRequestId.current += 1;
+      variantAbort.current?.abort();
+      variantAbort.current = null;
       if (variantObjectUrl.current)
         URL.revokeObjectURL(variantObjectUrl.current);
       selectedVariant(null);
@@ -210,6 +215,9 @@ export default function ImageEditor({
   );
 
   const showOriginal = () => {
+    variantRequestId.current += 1;
+    variantAbort.current?.abort();
+    variantAbort.current = null;
     if (variantObjectUrl.current) URL.revokeObjectURL(variantObjectUrl.current);
     variantObjectUrl.current = "";
     selectedVariant(null);
@@ -221,25 +229,39 @@ export default function ImageEditor({
       showOriginal();
       return;
     }
+    const requestId = ++variantRequestId.current;
+    variantAbort.current?.abort();
+    const controller = new AbortController();
+    variantAbort.current = controller;
     try {
       const response = await fetch(`/api/media/variants/${variantId}`, {
         cache: "no-store",
         credentials: "same-origin",
+        signal: controller.signal,
       });
+      if (requestId !== variantRequestId.current) return;
       if ([401, 403, 404].includes(response.status)) {
         denied();
         return;
       }
       if (!response.ok) throw new Error();
       const blob = await response.blob();
+      if (requestId !== variantRequestId.current) return;
       if (variantObjectUrl.current)
         URL.revokeObjectURL(variantObjectUrl.current);
       variantObjectUrl.current = URL.createObjectURL(blob);
       selectedVariant(variantObjectUrl.current);
     } catch {
+      if (controller.signal.aborted || requestId !== variantRequestId.current) {
+        return;
+      }
       setError(
         "Không thể mở phiên bản này. Hãy tải lại danh sách rồi thử lại.",
       );
+    } finally {
+      if (variantAbort.current === controller) {
+        variantAbort.current = null;
+      }
     }
   };
 
