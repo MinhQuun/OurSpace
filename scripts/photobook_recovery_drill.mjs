@@ -79,7 +79,7 @@ async function verify({db,fixture,target,storage,bucket,sourceCommit,sourceFiles
   writeFileSync(fixturePath, JSON.stringify({ ...fixture, database: target }), { flag: "wx", mode: 0o600 });
   const browserEnv = { ...process.env, OURSPACE_E2E_DATABASE: target, OURSPACE_RECOVERY_FIXTURE: fixturePath };
   delete browserEnv.OURSPACE_E2E_DATABASE_URL;
-  execFileSync(process.execPath, ["node_modules/@playwright/test/cli.js", "test", "--config", "playwright.recovery.config.ts"], {
+  execFileSync(process.execPath, ["node_modules/@playwright/test/cli.js", "test", "--config", "config/playwright/recovery.config.ts"], {
     windowsHide: true, stdio: "inherit", timeout: 240000,
     env: browserEnv,
   });
@@ -91,7 +91,7 @@ await runLocalRecovery({
   moduleName: "m01", directory, seedFixture, verify,
   files: [
     "scripts/photobook_recovery_drill.mjs", "scripts/media_recovery_fixture.mjs",
-    "playwright.recovery.config.ts", "playwright.media.global-setup.ts",
+    "config/playwright/recovery.config.ts", "config/playwright/media.global-setup.ts",
     "e2e/photobooks/recovery/backup.spec.ts",
     "src/modules/photobooks/service.server.ts", "src/modules/photobooks/service.test.ts",
   ],

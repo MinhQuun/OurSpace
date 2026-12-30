@@ -12,7 +12,7 @@ from seed_local import seed
 
 def main():
     args = ['node', str(ROOT / 'node_modules/@playwright/test/cli.js'),
-            'test', '--config', 'playwright.media.config.ts',
+            'test', '--config', 'config/playwright/media.config.ts',
             'e2e/special-moments/', '--project=desktop', '--project=mobile']
     if '--list' in sys.argv[1:]:
         return subprocess.run(args + sys.argv[1:], cwd=ROOT, check=False).returncode

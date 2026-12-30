@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 
-import { localStorageToken } from "./e2e/support/local-storage";
+import { localStorageToken } from "../../e2e/support/local-storage";
 
 const serverUrl = "http://127.0.0.1:3103";
 const serverHealthUrl = `${serverUrl}/api/health`;

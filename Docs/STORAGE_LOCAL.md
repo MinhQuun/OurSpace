@@ -29,7 +29,7 @@ Upstream configuration references:
 - https://supabase.com/docs/guides/storage/serving/downloads
 
 The server-only TypeScript transport is `src/server/shared/private-storage.server.ts`.
-Run `npx vitest run --config vitest.storage.config.mjs` against the running local
+Run `npx vitest run --config config/vitest/storage.config.mjs` against the running local
 Storage instance. It reads only validated registry locations, disables caching
 and redirects, enforces a caller-configured byte ceiling and timeout, and checks
 size/SHA-256 before returning bytes. Errors never include backend response bodies.

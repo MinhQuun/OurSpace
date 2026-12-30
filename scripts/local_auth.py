@@ -8,7 +8,7 @@ from local_db import ROOT, sql, start
 
 def compose_auth(*args):
     subprocess.run(['docker', 'compose', '-f', str(ROOT / 'compose.yaml'),
-                    '-f', str(ROOT / 'compose.auth.yaml'), *args], cwd=ROOT, check=True)
+                    '-f', str(ROOT / 'config/docker/compose.auth.yaml'), *args], cwd=ROOT, check=True)
 
 
 def local_secret(name):

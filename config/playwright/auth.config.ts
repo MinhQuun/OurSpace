@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 export default defineConfig({
-  testDir: "./e2e",
+  testDir: "../../e2e",
   workers: 1,
   projects: [
     {

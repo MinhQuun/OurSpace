@@ -25,7 +25,7 @@ for (const id of workers) {
 }
 
 const probe = "Photobook CI failure propagation probe";
-const media = "npx playwright test --config playwright.media.config.ts ";
+const media = "npx playwright test --config config/playwright/media.config.ts ";
 const checks = [
   "npm run lint", "npm run typecheck", "npm test", "npm run test:requirements",
   "npm run test:recovery:artifact", "python scripts/audit_repository.py",
@@ -46,7 +46,7 @@ assert.equal(commands.filter((cmd) => cmd.includes(`--grep="${probe}"`)).length,
 // of the identity, so desktop and mobile intentionally count separately.
 function list(args, executable = process.execPath) {
   const prefix = executable === "python" ? [] : [
-    "node_modules/@playwright/test/cli.js", "test", "--config", "playwright.media.config.ts",
+    "node_modules/@playwright/test/cli.js", "test", "--config", "config/playwright/media.config.ts",
   ];
   const output = execFileSync(executable, [
     ...prefix, ...args, "--list", "--reporter=json",

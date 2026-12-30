@@ -16,7 +16,7 @@ services:
       retries: 30
   storage:
     image: supabase/storage-api:v1.81.0@sha256:98ffec5d0678803783c30e404c27f4ec65e97efbe014088f2a86b4b8b54b9f54
-    env_file: ./.local/storage.env
+    env_file: ../../.local/storage.env
     environment:
       DB_INSTALL_ROLES: "true"
       STORAGE_BACKEND: file
@@ -42,7 +42,7 @@ services:
 
 secrets:
   storage_db_password:
-    file: ./.local/storage-db-password
+    file: ../../.local/storage-db-password
 volumes:
   storage_database:
   storage_bytes:

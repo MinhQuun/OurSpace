@@ -16,7 +16,7 @@ from local_db import ROOT
 
 def compose_storage(*args, **kwargs):
     return subprocess.run(
-        ['docker', 'compose', '-f', str(ROOT / 'compose.storage.yaml'), *args],
+        ['docker', 'compose', '-f', str(ROOT / 'config/docker/compose.storage.yaml'), *args],
         cwd=ROOT, check=True, **kwargs)
 
 

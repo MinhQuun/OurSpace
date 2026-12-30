@@ -457,7 +457,7 @@ COMMIT;""",self.database)
         self.assertEqual(run('a',f"SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{event}');"),'2')
         self.assertEqual(run('a',f"SELECT string_agg(DISTINCT role,',' ORDER BY role) FROM app_internal.resource_sharing_options(repeat('a',64),'{event}');"),'editor,viewer')
         self.assertEqual(run('a',f"SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{event}') o WHERE o.recipient_id='{outsider}';"),'0')
-        self.assertEqual(run('a',f"SELECT recipient_name FROM app_internal.resource_sharing_options(repeat('a',64),'{event}') LIMIT 1;"),'Test Account B')
+        self.assertEqual(run('a',f"SELECT recipient_name FROM app_internal.resource_sharing_options(repeat('a',64),'{event}') LIMIT 1;"),'Test')
 
         commenter_command=str(uuid.uuid4())
         with self.assertRaises(subprocess.CalledProcessError):

@@ -5,8 +5,8 @@ if (process.env.OURSPACE_E2E_DATABASE_URL || !process.env.OURSPACE_RECOVERY_FIXT
 }
 
 export default defineConfig({
-  testDir: "./e2e/photobooks/recovery",
-  globalSetup: "./playwright.media.global-setup.ts",
+  testDir: "../../e2e/photobooks/recovery",
+  globalSetup: "./media.global-setup.ts",
   workers: 1,
   retries: 0,
   forbidOnly: true,
