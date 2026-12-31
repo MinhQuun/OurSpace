@@ -1,31 +1,42 @@
-# OurSpace — Design System, UI/UX & Motion Hub
+[OurSpace](../../README.md) / [Tài liệu](../README.md) / Thiết kế
 
-Thư mục này tập trung toàn bộ tài liệu thiết kế giao diện, hệ thống token, định hướng sáng tạo và kiến trúc animation cho **OurSpace** — không gian riêng tư 10 phân hệ (`M01`–`M10`) của hai người.
+# Thiết kế giao diện OurSpace
 
-## Danh mục tài liệu
+Định hướng giao diện, token và chuyển động. Tra phần triển khai theo phân hệ
+trong [bản đồ mã nguồn M01–M10](../../src/README.md).
 
-1. **[01_UI_UX_AUDIT_AND_DIRECTION.md](01_UI_UX_AUDIT_AND_DIRECTION.md)**
-   - Tổng hợp nguyên tắc từ 7 skill UI/UX & Animation (`ui-ux-pro-max`, `unslop`, `ui-styling`, `design-system`, `design`, `brand`, `cinematic-scroll-websites`).
-   - Báo cáo rà soát toàn bộ **40 file CSS** và **10 phân hệ nghiệp vụ**.
-   - Danh sách lỗi cụ thể: hardcoded màu phá dark mode, thiếu token chung, typography rời rạc, thiếu chuyển động & phản hồi tương tác.
-   - Định hướng sáng tạo 5 dòng và bảng chuyển đổi chi tiết từng route trong `src/app/`.
-2. **[02_DESIGN_SYSTEM_AND_TOKENS.md](02_DESIGN_SYSTEM_AND_TOKENS.md)**
-   - Kiến trúc token 3 tầng: Primitive → Semantic → Component.
-   - Bảng màu **Warm Cream Editorial** (Light) & **Rich Espresso** (Dark) với độ tương phản WCAG ≥ 4.5:1.
-   - Bộ font hỗ trợ tiếng Việt đầy đủ: `Playfair Display` + `Be Vietnam Pro` + `JetBrains Mono`.
-   - Quy chuẩn spacing (lưới 4px), nested border radius, shadow/elevation, glass surface, icon SVG và kiểm soát tràn màn hình (`320px` @ `font-scale: 2.00`).
-3. **[03_MOTION_AND_ANIMATION_SPEC.md](03_MOTION_AND_ANIMATION_SPEC.md)**
-   - Triết lý motion biên tập (tactile, GPU-composited, không nhấp nháy vô nghĩa).
-   - Hệ thống easing (`--ease-out-expo`, `--ease-spring`, `--ease-in-out`) và duration tokens.
-   - Danh mục `@keyframes`, React motion primitives (`AppChrome`, `ScrollProgressBar`, `PageTransition`, `MotionReveal`, `TiltCard`).
-   - Ánh xạ hiệu ứng cho từng phân hệ và cam kết tôn trọng `prefers-reduced-motion` + M10 D24 (`:root[data-reduced-motion="reduce"]`).
-4. **[04_DYNAMIC_THEME_SERVER_SYNC_PROPOSAL.md](04_DYNAMIC_THEME_SERVER_SYNC_PROPOSAL.md)**
-   - Phân tích UI/UX cần cải thiện khi nâng cấp Dynamic Theme từ `localStorage` (Cách 1) lên đồng bộ PostgreSQL đa thiết bị (Cách 2): chống FOUC SSR, ưu tiên màu cá nhân/cặp đôi, OKLCH, conflict UX, adaptive SVG artwork, View Transitions API và Mood Presets.
+[Tài liệu thiết kế](#chọn-tài-liệu-theo-việc-cần-làm) ·
+[Mã giao diện](#điểm-bắt-đầu-trong-mã) · [Kiểm tra khi sửa UI](#kiểm-tra-khi-sửa-giao-diện)
 
-## Nguyên tắc bất biến khi triển khai UI
+## Chọn tài liệu theo việc cần làm
 
-- **Không phá E2E / Selector:** Giữ nguyên URL, text nhãn/nút, `aria-label`, `data-widget`, `.home-widget-list > article`, `role="status"` (`"Bản thử nghiệm"`).
-- **Không trùng link điều hướng:** Drawer điều hướng 10 phân hệ ở `AppChrome` chỉ mount khi mở, tránh xung đột strict-mode trong Playwright.
-- **Không tràn ngang ở mọi kích thước:** Bao gồm cả mobile `320px` với `font-scale: 2.00` (`32px`).
-- **Tôn trọng Dark Mode & Reduced Motion:** 100% màu dùng CSS variable ngữ nghĩa; không ẩn nội dung ở `opacity: 0` khi tắt chuyển động.
-- **Không thêm dependency nặng không cần thiết:** Sử dụng CSS GPU-composited + React primitives nội bộ và `next/font/google` để giữ bundle gọn và sạch `npm audit`.
+| Tài liệu | Dùng khi cần |
+| --- | --- |
+| [Rà soát UI/UX và định hướng](01_UI_UX_AUDIT_AND_DIRECTION.md) | Tra vấn đề theo route. Báo cáo ghi nhận 40 file CSS và 10 phân hệ ngày 31/12/2026, gồm dark mode, typography, chuyển động và phản hồi tương tác. |
+| [Design system và token](02_DESIGN_SYSTEM_AND_TOKENS.md) | Chọn màu, chữ, khoảng cách và kiểm tra tương phản. Tài liệu mô tả ba tầng token, bảng màu sáng và tối, font tiếng Việt, lưới 4px, bo góc, elevation và icon. |
+| [Đặc tả chuyển động](03_MOTION_AND_ANIMATION_SPEC.md) | Chọn hiệu ứng hoặc kiểm tra reduced motion theo M10 D24. Tra easing, duration, keyframes và React primitives. |
+| [Đề xuất đồng bộ theme qua máy chủ](04_DYNAMIC_THEME_SERVER_SYNC_PROPOSAL.md) | So sánh `localStorage` với PostgreSQL và xem cách xử lý nháy theme khi SSR, xung đột tùy chọn cá nhân, cặp đôi và preset. |
+
+## Điểm bắt đầu trong mã
+
+- Reset toàn ứng dụng và token chung nằm trong [`globals.css`](../../src/app/globals.css).
+  Các CSS Module nằm cạnh UI phụ trách tính năng.
+- [`AppChrome`](../../src/modules/account-platform/features/chrome/app-chrome.tsx)
+  chứa vỏ ứng dụng và điều hướng. Các
+  [motion primitives](../../src/modules/account-platform/features/chrome/motion-primitives.tsx)
+  và [theme engine](../../src/modules/account-platform/features/chrome/theme-engine.ts)
+  nằm cùng nhóm.
+
+## Kiểm tra khi sửa giao diện
+
+- **Điều hướng và selector.** Giữ các URL và selector mà E2E sử dụng, như `aria-label`, `data-widget`,
+  `.home-widget-list > article` và thông báo `role="status"` của bản thử nghiệm.
+  Drawer điều hướng chỉ mount khi mở để mỗi liên kết có một mục tiêu Playwright.
+- **Chủ đề và bố cục.** Thử giao diện sáng, tối, mobile rộng `320px` và
+  `font-scale: 2.00`. Dùng biến CSS ngữ nghĩa cho màu.
+- **Chuyển động.** Kiểm tra nội dung vẫn hiển thị khi giảm chuyển động qua
+  `prefers-reduced-motion` hoặc `data-reduced-motion="reduce"`. Ưu tiên CSS và
+  React primitives sẵn có.
+- **Kiểm thử.** Dùng
+  [bộ E2E đúng với tính năng](../../e2e/README.md) để kiểm tra điều hướng, bố cục
+  và thao tác trên desktop và mobile.

@@ -1,9 +1,15 @@
+[OurSpace](../README.md) / PostgreSQL
+
 # PostgreSQL của OurSpace
 
-Tìm `CREATE TABLE <schema>.<tên_bảng>` trong [schema/tables.sql](schema/tables.sql).
-File này mô tả toàn bộ bảng ứng dụng tại mốc khởi tạo `0000_ourspace_baseline`.
-Các thay đổi sau mốc này nằm trong `db/migrations/` từ khi có migration đầu tiên.
-Muốn xem trạng thái sau nâng cấp, xem thêm migration hoặc mở database đã cập nhật trong DataGrip.
+[Tra bảng](#mục-lục-202-bảng) · [Dựng local](#dựng-môi-trường-local) ·
+[Thêm migration](#thêm-thay-đổi-mới)
+
+> [!NOTE]
+> [`schema/tables.sql`](schema/tables.sql) mô tả các bảng ở mốc
+> `0000_ourspace_baseline`. Tra `CREATE TABLE <schema>.<tên_bảng>`, rồi đọc
+> [`migrations/`](migrations/) theo thứ tự tên file hoặc mở database đã nâng cấp
+> trong DataGrip để xem schema đang dùng.
 
 ## Mục lục 202 bảng
 
@@ -43,7 +49,8 @@ Hàm `app_internal.set_album_cover` nằm trong [album_writes.sql](modules/media
 
 ## Dựng môi trường local
 
-Chạy tại thư mục gốc với Docker Desktop, Python 3.11 và Node.js theo cấu hình dự án.
+Chạy tại thư mục gốc với Docker Desktop, Python 3.11 và Node.js theo
+[README gốc](../README.md).
 
 ```sh
 npm run db:start
@@ -59,16 +66,22 @@ npm run db:runtime
 ## Cách trình chạy hoạt động
 
 [Trình chạy](../scripts/migrate_db.py) giữ khóa giao dịch PostgreSQL trong suốt lần chạy.
-Trình chạy tạo bảng kỹ thuật `app_migrations.history`, kiểm tra file rồi áp dụng bộ khởi tạo một lần.
-Thứ tự này cho phép tạo đủ hai đầu của quan hệ vòng trước khi thêm khóa ngoại.
-Các hàm được nạp theo phụ thuộc, không dựa vào thứ tự chữ cái của thư mục.
+Nó tạo bảng `app_migrations.history`, áp dụng baseline theo
+[manifest](manifest.json), rồi áp dụng các migration theo thứ tự tên. Thứ tự
+baseline cho phép tạo đủ hai đầu của quan hệ vòng trước khi thêm khóa ngoại
+và nạp hàm theo phụ thuộc.
 
 Mỗi file SQL trong `schema/` và `modules/` phải xuất hiện đúng một lần trong manifest.
-Một checksum SHA-256 bao gồm tên đường dẫn, thứ tự và nội dung file đã chuẩn hóa xuống dòng LF.
-Chỉ ghi một dòng lịch sử cho toàn bộ mốc. Nếu một file lỗi, PostgreSQL hoàn tác cả giao dịch.
+Baseline có một dòng lịch sử và một checksum SHA-256 bao gồm đường dẫn, thứ tự
+và nội dung SQL đã chuẩn hóa xuống dòng LF. Mỗi migration có một dòng và
+checksum nội dung riêng. Lần chạy lại xác minh các checksum đã ghi và áp dụng
+những mục còn thiếu. Nếu một file lỗi, PostgreSQL hoàn tác cả giao dịch.
 Nếu checksum khác hoặc thiếu file đã áp dụng, dừng và đối chiếu với Git. Không tự sửa lịch sử.
 
 ## Chuyển từ bộ 431 migration cũ
+
+<details>
+<summary>Các bước dựng lại database local từ mốc baseline</summary>
 
 Đây là mốc khởi tạo mới trước triển khai. Ứng dụng không tự chuyển dữ liệu từ chuỗi cũ.
 Trình chạy từ chối database còn lịch sử cũ hoặc có schema ứng dụng mà thiếu mốc khởi tạo.
@@ -82,11 +95,13 @@ Nếu phải quay lại, dùng đồng bộ phiên bản ứng dụng, trình ch
 [Mã nguồn trước chuyển đổi](https://github.com/MinhQuun/OurSpace/tree/98863d89d18eee82b6ac9f0af77e80791976338e/db/migrations)
 giữ đủ 431 file. Chỉ phục hồi bản sao lưu cũ với phiên bản tương ứng trên database riêng.
 
+</details>
+
 ## Thêm thay đổi mới
 
-Giữ nguyên bộ khởi tạo đã áp dụng. Tạo `db/migrations/` khi có thay đổi đầu tiên.
-Đặt file trực tiếp trong thư mục theo mẫu `NNNN_<nghiep_vu>_<thay_doi>.sql`, bắt đầu từ
-`0001` của chuỗi mới. Dùng số kế tiếp chưa sử dụng và mô tả các đối tượng bị ảnh hưởng.
+Thêm file trực tiếp vào [`db/migrations/`](migrations/) theo mẫu
+`NNNN_<mo_ta_thay_doi>.sql`. Dùng số kế tiếp chưa sử dụng và mô tả đối tượng bị
+ảnh hưởng. Giữ nguyên baseline và các migration đã áp dụng.
 Không đưa các migration phát sinh vào manifest. Viết SQL chạy được trong giao dịch,
 không chèn lệnh psql hoặc tự mở và đóng giao dịch. Trình chạy dành riêng hai dấu phân cách
 `$runner$` và `$source$`.
