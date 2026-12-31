@@ -15,17 +15,15 @@
 
 .heading h4 {
   margin: 0;
-  font:
-    400 clamp(1.2rem, 3vw, 1.55rem) / 1.2 Georgia,
-    serif;
+  font: 500 clamp(1.2rem, 3vw, 1.5rem) / 1.2 var(--display);
 }
 
 .kicker {
   margin: 0 0 0.35rem;
   color: var(--muted);
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.14em;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
 }
 
 .private {

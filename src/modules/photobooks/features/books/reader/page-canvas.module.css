@@ -6,38 +6,42 @@
 }
 
 .flipForward {
-  animation: reader-flip-forward 420ms ease-out both;
+  animation: reader-flip-forward 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
   transform-origin: left center;
 }
 
 .flipBackward {
-  animation: reader-flip-backward 420ms ease-out both;
+  animation: reader-flip-backward 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
   transform-origin: right center;
 }
 
 .simple {
-  animation: reader-simple 180ms ease-out both;
+  animation: reader-simple 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes reader-flip-forward {
   from {
-    opacity: 0.45;
-    transform: perspective(1200px) rotateY(-55deg);
+    opacity: 0.5;
+    transform: perspective(1400px) rotateY(-48deg);
+    box-shadow: 24px 0 36px rgba(44, 33, 32, 0.16);
   }
   to {
     opacity: 1;
-    transform: perspective(1200px) rotateY(0);
+    transform: perspective(1400px) rotateY(0);
+    box-shadow: 0 4px 16px rgba(44, 33, 32, 0.08);
   }
 }
 
 @keyframes reader-flip-backward {
   from {
-    opacity: 0.45;
-    transform: perspective(1200px) rotateY(55deg);
+    opacity: 0.5;
+    transform: perspective(1400px) rotateY(48deg);
+    box-shadow: -24px 0 36px rgba(44, 33, 32, 0.16);
   }
   to {
     opacity: 1;
-    transform: perspective(1200px) rotateY(0);
+    transform: perspective(1400px) rotateY(0);
+    box-shadow: 0 4px 16px rgba(44, 33, 32, 0.08);
   }
 }
 
@@ -56,6 +60,12 @@
   .simple {
     animation: none;
   }
+}
+
+:global(:root[data-reduced-motion="reduce"]) .flipForward,
+:global(:root[data-reduced-motion="reduce"]) .flipBackward,
+:global(:root[data-reduced-motion="reduce"]) .simple {
+  animation: none;
 }
 
 .thumbnailViewport {

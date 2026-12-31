@@ -1,9 +1,10 @@
 .panel {
-  margin-top: 1rem;
-  border: 1px solid var(--border, #d8d4cf);
-  border-radius: 0.75rem;
-  background: var(--surface, #fffdfb);
-  padding: 0.75rem;
+  margin-top: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 0.875rem;
+  box-shadow: var(--shadow-sm), var(--inset-highlight);
 }
 
 .toggle {
@@ -13,51 +14,67 @@
   gap: 0.5rem;
   min-height: 44px;
   width: 100%;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border, #d8d4cf);
-  border-radius: 0.5rem;
-  background: var(--surface, #fff);
-  color: inherit;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface-subtle);
+  color: var(--ink);
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   text-align: left;
+  transition:
+    background-color var(--dur-fast) var(--ease-out-expo),
+    border-color var(--dur-fast) var(--ease-out-expo),
+    color var(--dur-fast) var(--ease-out-expo);
+}
+
+.toggle:hover {
+  background: var(--tint);
+  border-color: var(--line-strong);
+  color: var(--accent);
 }
 
 .toggle:focus-visible {
-  outline: 2px solid var(--accent, #9b4d5a);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 .body {
-  margin-top: 0.75rem;
+  margin-top: 0.875rem;
   display: grid;
   gap: 0.875rem;
+  animation: os-fade-up var(--dur-base) var(--ease-out-expo) both;
 }
 
 .disclaimer {
   margin: 0;
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--border, #d8d4cf);
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--control-radius);
+  border: 1px solid var(--hairline);
+  background: var(--surface-subtle);
+  color: var(--muted);
   font-size: 0.875rem;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .status {
   margin: 0;
   font-size: 0.9rem;
+  color: var(--muted);
   line-height: 1.45;
 }
 
 .error {
   margin: 0;
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
-  border: 1px solid #b42318;
-  color: #912018;
-  background: #fef3f2;
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--control-radius);
+  border: 1px solid var(--error-border);
+  border-left: 3px solid var(--error-ink);
+  color: var(--error-ink);
+  background: var(--error-bg);
   font-size: 0.9rem;
+  animation: os-slide-down var(--dur-base) var(--ease-out-expo) both;
 }
 
 .picker {
@@ -71,20 +88,33 @@
   align-items: center;
   gap: 0.35rem;
   min-height: 44px;
-  padding: 0.35rem 0.65rem;
-  border: 1px solid var(--border, #d8d4cf);
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  color: var(--ink);
   font: inherit;
   font-size: 0.9rem;
   cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out-expo),
+    border-color var(--dur-fast) var(--ease-out-expo),
+    color var(--dur-fast) var(--ease-out-expo),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.reactionButton:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--tint);
+  transform: translateY(-1px);
 }
 
 .reactionButton[aria-pressed="true"] {
-  border-color: var(--accent, #9b4d5a);
-  background: rgba(155, 77, 90, 0.12);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 600;
+  animation: os-heart-pop 360ms var(--ease-spring);
 }
 
 .reactionButton:disabled {
@@ -93,14 +123,14 @@
 }
 
 .reactionButton:focus-visible {
-  outline: 2px solid var(--accent, #9b4d5a);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 .reactionSummary {
   margin: 0.25rem 0 0;
   font-size: 0.85rem;
-  opacity: 0.8;
+  color: var(--muted);
 }
 
 .composer {
@@ -111,17 +141,17 @@
 .textarea {
   width: 100%;
   min-height: 84px;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--border, #d8d4cf);
-  border-radius: 0.5rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--control-radius);
   font: inherit;
-  color: inherit;
-  background: var(--surface, #fff);
+  color: var(--ink);
+  background: var(--surface-raised);
   resize: vertical;
 }
 
 .textarea:focus-visible {
-  outline: 2px solid var(--accent, #9b4d5a);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -134,21 +164,28 @@
 
 .button {
   min-height: 44px;
-  padding: 0.45rem 0.85rem;
-  border: 1px solid var(--border, #d8d4cf);
-  border-radius: 0.5rem;
-  background: transparent;
-  color: inherit;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  color: var(--ink);
   font: inherit;
   font-size: 0.9rem;
+  font-weight: 500;
   cursor: pointer;
 }
 
 .buttonPrimary {
-  background: var(--accent, #9b4d5a);
-  border-color: var(--accent, #9b4d5a);
-  color: #fff;
-  font-weight: 600;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
+}
+
+.buttonPrimary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--accent-ink);
 }
 
 .button:disabled {
@@ -157,7 +194,7 @@
 }
 
 .button:focus-visible {
-  outline: 2px solid var(--accent, #9b4d5a);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -166,11 +203,11 @@
   align-items: center;
   gap: 0.35rem;
   min-height: 40px;
-  padding: 0.25rem 0.65rem;
-  border: 1px solid var(--accent, #9b4d5a);
-  border-radius: 999px;
-  background: rgba(155, 77, 90, 0.1);
-  color: inherit;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
   font: inherit;
   font-size: 0.85rem;
   cursor: pointer;
@@ -192,11 +229,13 @@
 }
 
 .commentCard {
-  border: 1px solid var(--border, #e6e2dc);
-  border-radius: 0.6rem;
-  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface-subtle);
+  padding: 0.75rem 0.875rem;
   display: grid;
   gap: 0.4rem;
+  animation: os-fade-up 340ms var(--ease-out-expo) both;
 }
 
 .commentMeta {
@@ -205,53 +244,54 @@
   gap: 0.45rem;
   align-items: baseline;
   font-size: 0.85rem;
-  opacity: 0.82;
+  color: var(--muted);
 }
 
 .commentBody {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .tombstone {
   margin: 0;
   font-style: italic;
-  opacity: 0.75;
+  color: var(--muted);
 }
 
 .replyList {
   list-style: none;
   margin: 0.4rem 0 0 0.75rem;
   padding: 0 0 0 0.75rem;
-  border-left: 2px solid var(--border, #e6e2dc);
+  border-left: 2px solid var(--accent-soft);
   display: grid;
   gap: 0.5rem;
 }
 
 .link {
-  color: var(--accent, #9b4d5a);
+  color: var(--accent);
   text-decoration: underline;
   word-break: break-all;
 }
 
 .permissionsBox {
-  border: 1px solid var(--border, #e6e2dc);
-  border-radius: 0.6rem;
-  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface-subtle);
+  padding: 0.75rem 0.875rem;
   display: grid;
   gap: 0.5rem;
 }
 
 .select {
   min-height: 44px;
-  padding: 0.4rem 0.6rem;
-  border: 1px solid var(--border, #d8d4cf);
-  border-radius: 0.5rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--control-radius);
   font: inherit;
-  color: inherit;
-  background: var(--surface, #fff);
+  color: var(--ink);
+  background: var(--surface-raised);
 }
 
 .checkboxRow {
@@ -263,7 +303,7 @@
 
 @media (max-width: 640px) {
   .panel {
-    padding: 0.6rem;
+    padding: 0.625rem;
   }
 
   .replyList {

@@ -3,8 +3,9 @@
   gap: 0.75rem;
   margin-top: 1rem;
   padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
 }
 
 .heading {

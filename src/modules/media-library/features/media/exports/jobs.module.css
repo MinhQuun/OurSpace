@@ -2,10 +2,11 @@
   display: grid;
   gap: 0.75rem;
   min-width: 0;
-  padding: 0.875rem;
-  border: 1px solid var(--line, #d9d7d2);
-  border-radius: 0.75rem;
-  background: var(--surface, #fff);
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm), var(--inset-highlight);
 }
 
 .actions {

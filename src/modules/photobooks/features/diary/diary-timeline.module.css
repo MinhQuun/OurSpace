@@ -70,10 +70,12 @@
 .timeline,
 .editor {
   min-width: 0;
-  padding: clamp(1rem, 2.7vw, 1.7rem);
+  padding: clamp(1rem, 2.7vw, 1.75rem);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-lg);
   background: var(--surface);
+  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  animation: os-fade-up var(--dur-entrance) var(--ease-out-expo) both;
 }
 .timelineHeading,
 .editorHeading {
@@ -85,9 +87,7 @@
 .timelineHeading h2,
 .editorHeading h2 {
   margin: 0;
-  font:
-    400 clamp(1.4rem, 3vw, 1.9rem)/1.2 Georgia,
-    serif;
+  font: 500 clamp(1.4rem, 3vw, 1.9rem) / 1.2 var(--display);
 }
 .newButton,
 .empty button {
@@ -126,19 +126,27 @@
   width: 100%;
   gap: 0.75rem;
   padding: 0.85rem;
-  border: 1px solid transparent;
-  border-radius: 0.75rem;
-  background: color-mix(in srgb, var(--surface) 88%, var(--line));
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
   color: var(--ink);
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out-expo),
+    border-color var(--dur-fast) var(--ease-out-expo),
+    transform var(--dur-fast) var(--ease-out-expo),
+    box-shadow var(--dur-fast) var(--ease-out-expo);
 }
 .entryButton:hover {
   border-color: var(--line-strong);
+  background: var(--surface-raised);
+  transform: translateX(3px);
 }
 .activeEntry {
   border-color: var(--accent);
-  background: var(--success-bg);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .dateMark {
   display: grid;
@@ -189,9 +197,7 @@
 .empty h3 {
   margin: 0.5rem 0 0.3rem;
   color: var(--ink);
-  font:
-    400 1.3rem Georgia,
-    serif;
+  font: 500 1.3rem var(--display);
 }
 .empty p {
   margin: 0.35rem 0 1rem;
@@ -365,9 +371,7 @@
 }
 .mediaHeading h3 {
   margin: 0;
-  font:
-    400 1.25rem Georgia,
-    serif;
+  font: 500 1.25rem var(--display);
 }
 .mediaHeading p,
 .mediaPicker > p {

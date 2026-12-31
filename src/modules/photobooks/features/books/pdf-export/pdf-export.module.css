@@ -5,9 +5,10 @@
 }
 
 .controls {
-  border: 1px solid #d9cfc6;
-  border-radius: 1.25rem;
-  background: #fffdfb;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm), var(--inset-highlight);
   padding: 1.25rem;
 }
 
@@ -29,17 +30,18 @@
 .actions button {
   min-height: 44px;
   border: 0;
-  border-radius: 0.8rem;
-  background: #593b34;
-  color: #fff;
-  padding: 0.7rem 1rem;
+  border-radius: var(--control-radius);
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 0.7rem 1.1rem;
   font: inherit;
-  font-weight: 700;
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
 }
 
 .actions button:focus-visible {
-  outline: 3px solid #d07149;
-  outline-offset: 3px;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .actions button:disabled {
@@ -48,13 +50,15 @@
 }
 
 .warning {
-  border-left: 4px solid #a94c22;
-  background: #fff1e9;
-  padding: 0.75rem;
+  border-left: 3px solid var(--warning-ink);
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+  border-radius: var(--control-radius);
+  padding: 0.75rem 1rem;
 }
 
 .feedback {
-  color: #315d46;
+  color: var(--success-ink);
 }
 
 .document {

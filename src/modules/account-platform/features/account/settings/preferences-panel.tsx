@@ -16,6 +16,7 @@ import {
   type StoredPreferences,
 } from "@/modules/account-platform/profile/preferences";
 import { formatDateTime } from "@/modules/account-platform/profile/format";
+import { ThemeStudio } from "@/modules/account-platform/features/chrome/theme-studio";
 
 type Draft = {
   theme: StoredPreferences["theme"];
@@ -197,7 +198,8 @@ export default function PreferencesPanel() {
     : "";
 
   return (
-    <section className="account-card preferences-panel" aria-busy={busy}>
+    <>
+      <section className="account-card preferences-panel" aria-busy={busy}>
       <h1>Cài đặt hiển thị</h1>
       <p className="intro">
         Cài đặt này chỉ đổi cách hiển thị cho tài khoản của bạn. Nội dung, ngày
@@ -343,5 +345,14 @@ export default function PreferencesPanel() {
         </form>
       )}
     </section>
+      <section className="account-card" aria-label="Bảng màu giao diện động">
+        <h2>Bảng màu giao diện động</h2>
+        <p className="intro">
+          Đổi màu chủ đạo cho toàn bộ 10 phân hệ trên thiết bị này. Có thể chọn
+          bộ màu có sẵn, màu bất kỳ hoặc lấy màu nhấn từ Hồ sơ chung.
+        </p>
+        <ThemeStudio />
+      </section>
+    </>
   );
 }

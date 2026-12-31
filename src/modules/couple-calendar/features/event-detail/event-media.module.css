@@ -3,8 +3,9 @@
   gap: 0.7rem;
   margin-block: 1.2rem;
   padding: 1rem;
-  border: 1px solid var(--border, #d8d8df);
-  border-radius: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
 }
 
 .heading,
@@ -57,7 +58,7 @@
   display: grid;
   gap: 0.55rem;
   padding-top: 0.65rem;
-  border-top: 1px solid var(--border, #d8d8df);
+  border-top: 1px solid var(--line);
 }
 
 .tools input {

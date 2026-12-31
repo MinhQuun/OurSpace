@@ -73,10 +73,12 @@
 
 .calendar {
   min-width: 0;
-  padding: clamp(0.8rem, 2vw, 1.4rem);
+  padding: clamp(0.875rem, 2.2vw, 1.5rem);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-lg);
   background: var(--surface);
+  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  animation: os-fade-up var(--dur-entrance) var(--ease-out-expo) both;
 }
 
 .toolbar {
@@ -93,9 +95,7 @@
 .monthTitle h2 {
   min-width: 0;
   margin: 0;
-  font:
-    400 clamp(1.45rem, 3vw, 2rem) / 1.2 Georgia,
-    serif;
+  font: 500 clamp(1.45rem, 3vw, 2rem) / 1.2 var(--display);
   text-transform: capitalize;
 }
 
@@ -110,25 +110,39 @@
   flex-wrap: wrap;
   gap: 0.25rem;
   margin-bottom: 1rem;
+  padding: 0.25rem;
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+  border: 1px solid var(--hairline);
 }
 
 .viewSwitch a {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
-  border: 1px solid var(--line-strong);
-  border-radius: 0.5rem;
-  padding: 0.4rem clamp(0.4rem, 1.5vw, 0.75rem);
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  padding: 0.4rem clamp(0.45rem, 1.5vw, 0.8rem);
   justify-content: center;
-  color: var(--ink);
-  font-weight: 700;
+  color: var(--muted);
+  font-weight: 500;
   text-decoration: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out-expo),
+    color var(--dur-fast) var(--ease-out-expo),
+    box-shadow var(--dur-fast) var(--ease-out-expo);
+}
+
+.viewSwitch a:hover {
+  color: var(--ink);
+  background: var(--surface);
 }
 
 .viewSwitch a[aria-current="page"] {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-ink);
+  box-shadow: var(--shadow-xs);
 }
 
 .monthActions button,
@@ -174,10 +188,10 @@
   place-items: center;
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 82%, var(--line));
+  background: var(--surface-subtle);
   color: var(--muted);
-  font-size: 0.82rem;
-  font-weight: 800;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .weekday:nth-child(7) {

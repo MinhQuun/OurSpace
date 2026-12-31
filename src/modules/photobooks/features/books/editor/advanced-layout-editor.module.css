@@ -11,7 +11,7 @@
 
 .help,
 .feedback {
-  color: var(--muted-foreground, #596579);
+  color: var(--muted);
   font-size: 0.9rem;
 }
 
@@ -39,8 +39,8 @@
   min-height: 20rem;
   margin-inline: auto;
   overflow: hidden;
-  border-radius: 0.6rem;
-  background: #eef1f4;
+  border-radius: var(--control-radius);
+  background: var(--surface-subtle);
   touch-action: none;
 }
 .canvas {

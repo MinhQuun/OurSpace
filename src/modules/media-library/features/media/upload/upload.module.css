@@ -18,11 +18,17 @@
 }
 .queue li {
   border: 1px solid var(--line);
-  border-radius: 0.8rem;
-  padding: 1rem;
+  border-radius: var(--radius);
+  padding: 1.125rem;
   display: grid;
   gap: 0.65rem;
   background: var(--surface);
+  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  animation: os-fade-up var(--dur-base) var(--ease-out-expo) both;
+  transition: border-color var(--dur-fast) var(--ease-out-expo);
+}
+.queue li:hover {
+  border-color: var(--line-strong);
 }
 .queue strong {
   overflow-wrap: anywhere;

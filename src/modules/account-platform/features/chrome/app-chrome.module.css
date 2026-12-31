@@ -1,0 +1,273 @@
+.topBar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-glass);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  transition:
+    background-color var(--dur-base) var(--ease-in-out),
+    border-color var(--dur-base) var(--ease-in-out);
+}
+
+.topBarInner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  max-width: 82rem;
+  min-height: 3.5rem;
+  margin: 0 auto;
+  padding: 0.375rem var(--gutter);
+}
+
+.left {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.homeIconLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--control-radius);
+  color: var(--accent);
+  text-decoration: none;
+  flex: 0 0 auto;
+  transition:
+    background-color var(--dur-fast) var(--ease-out-expo),
+    color var(--dur-fast) var(--ease-out-expo),
+    transform var(--dur-fast) var(--ease-out-expo);
+}
+
+.homeIconLink:hover {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+
+.homeIconLink:active {
+  transform: scale(0.95);
+}
+
+.brandText {
+  font: 500 1.05rem/1 var(--display);
+  color: var(--ink);
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.sep {
+  color: var(--line-strong);
+  font-size: 0.9rem;
+  user-select: none;
+}
+
+.sectionLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex: 0 0 auto;
+}
+
+.iconBtn,
+.menuBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 500;
+  padding: 0.375rem 0.75rem;
+  box-shadow: var(--shadow-xs);
+  transition:
+    background-color var(--dur-fast) var(--ease-out-expo),
+    border-color var(--dur-fast) var(--ease-out-expo),
+    color var(--dur-fast) var(--ease-out-expo),
+    transform var(--dur-fast) var(--ease-out-expo),
+    box-shadow var(--dur-fast) var(--ease-out-expo);
+}
+
+.iconBtn {
+  min-width: 44px;
+  padding: 0.375rem;
+}
+
+.themeLightIcon,
+.themeDarkIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.themeDarkIcon {
+  display: none;
+}
+
+:global(:root[data-theme="dark"]) .themeLightIcon {
+  display: none;
+}
+
+:global(:root[data-theme="dark"]) .themeDarkIcon {
+  display: inline-flex;
+}
+
+.iconBtn:hover,
+.menuBtn:hover {
+  background: var(--tint);
+  border-color: var(--line-strong);
+  color: var(--accent);
+}
+
+.iconBtn:active,
+.menuBtn:active {
+  transform: scale(0.97);
+}
+
+.drawerRoot {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 14, 14, 0.44);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: os-fade-in var(--dur-base) var(--ease-out-expo) both;
+}
+
+.drawer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(22rem, 92vw);
+  max-height: 100dvh;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--shadow-modal);
+  overflow-y: auto;
+  animation: os-slide-left var(--dur-slow) var(--ease-out-expo) both;
+}
+
+.drawerHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-glass);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.drawerTitle {
+  margin: 0;
+  font: 500 1.25rem/1.2 var(--display);
+  color: var(--ink);
+}
+
+.drawerBody {
+  display: grid;
+  gap: 1.25rem;
+  padding: 1rem 1.25rem 2rem;
+}
+
+.group {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.groupTitle {
+  margin: 0 0 0.25rem;
+  padding-inline: 0.625rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.drawerLink {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 44px;
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--control-radius);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  transition:
+    background-color var(--dur-fast) var(--ease-out-expo),
+    color var(--dur-fast) var(--ease-out-expo),
+    transform var(--dur-fast) var(--ease-out-expo);
+}
+
+.drawerLink:hover {
+  background: var(--tint);
+  color: var(--accent);
+  transform: translateX(3px);
+}
+
+.drawerLinkActive {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.drawerLinkChevron {
+  margin-left: auto;
+  opacity: 0.4;
+  transition: transform var(--dur-fast) var(--ease-out-expo);
+}
+
+.drawerLink:hover .drawerLinkChevron {
+  opacity: 0.9;
+  transform: translateX(2px);
+}
+
+@media (max-width: 30rem) {
+  .brandText,
+  .sep {
+    display: none;
+  }
+
+  .menuBtnText {
+    display: none;
+  }
+
+  .menuBtn {
+    min-width: 44px;
+    padding: 0.375rem;
+  }
+}

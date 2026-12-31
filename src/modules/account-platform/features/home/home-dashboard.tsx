@@ -611,8 +611,13 @@ export default function HomeDashboard({ accountId }: { accountId: string }) {
       )}
 
       {loading && !dashboard ? (
-        <section className="account-card">
-          <p>Đang tải các khối trang chủ...</p>
+        <section className="account-card" aria-busy="true">
+          <p role="status">Đang tải các khối trang chủ...</p>
+          <div className={styles.skeletonGrid} aria-hidden="true">
+            <div className={`os-skeleton ${styles.skeletonCard}`} />
+            <div className={`os-skeleton ${styles.skeletonCard}`} />
+            <div className={`os-skeleton ${styles.skeletonCard}`} />
+          </div>
         </section>
       ) : dashboard && enabledCount === 0 ? (
         <section className="account-card">

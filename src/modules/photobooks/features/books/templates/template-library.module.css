@@ -102,8 +102,8 @@
 }
 
 .incompatible {
-  color: #9a3c31 !important;
-  font-weight: 650;
+  color: var(--error-ink) !important;
+  font-weight: 600;
 }
 
 .preview {
@@ -140,7 +140,7 @@
   position: absolute;
   inset: auto 0 0.85rem;
   color: #b8afa3;
-  font-family: Georgia, serif;
+  font-family: var(--display);
   font-size: 0.65rem;
   text-align: center;
 }
