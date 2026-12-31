@@ -1,5 +1,7 @@
 # Review Findings — Stage 04 — Media Library
 
+**31/12/2026 · Stage 15 · EXTERNAL_BLOCKED** · [Các phép thử local và SHA](../BuildReports/Stage-15-Deployment-Handoff.md) · [Từng task, review và bằng chứng còn thiếu](../ReviewFindings/Stage-15-Deployment-Audit.md) · [Quyền SQL và quy trình](../BuildReports/Stage-15-Operations-Runbook.md#sql). Chưa có quyền chạy trên đích. Lịch gần nhất đã kiểm [#71](https://github.com/MinhQuun/OurSpace/actions/runs/52880541803) bị bỏ qua. Cả năm task M02 còn todo, REV-0004/0007/0008/0015 giữ FIXED_PENDING_REVIEW. Giữ tắt export production.
+
 **Stage 04 · DONE · 04.148** · Source 04.147 đã push và đối chiếu với origin/master tại `6d67fe34ed31efb4d74e4f8399be08deb45d7413`. [Quality #810](https://github.com/MinhQuun/OurSpace/actions/runs/52659498702) lần 1 đạt 9/9 trong 12 phút 04 giây. Ba reviewer chấp nhận implementation M02. Export production vẫn bị chặn.
 
 ## Kết quả chấm lại 04.147

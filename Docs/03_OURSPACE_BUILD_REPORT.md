@@ -1,5 +1,7 @@
 # Our Space — Build Report Index
 
+**Stage 15 · IN_PROGRESS / EXTERNAL_BLOCKED · RELEASE_READY: NO** · [Kiểm chứng local](BuildReports/Stage-15-Deployment-Handoff.md) · [Vận hành](BuildReports/Stage-15-Operations-Runbook.md) · [Bàn giao và chi phí](BuildReports/Stage-15-Final-Handoff.md) · [Audit](ReviewFindings/Stage-15-Deployment-Audit.md). Chỉ local theo xác nhận 31/12/2026. Giữ push đến khi xác minh auto-deploy Vercel. Chưa deploy staging hoặc production. Chưa mở export, chưa bật lịch.
+
 **Stage 14 · `DONE` · 14.08 (`RELEASE_READY: NO — EXTERNAL_BLOCKED`, SHA `dc6df75f`)** · [Chính sách PO V1.0](PO_V1_POLICY_DECISIONS_APPROVED.md) · [Kiểm thử](BuildReports/Stage-14-Backup-Restore-Hardening.md) · [Release](BuildReports/Stage-14-Release-Report.md) · [Audit](ReviewFindings/Stage-14-P0-Gap-Audit.md). **7/7 task `done`**, `REV-0114/0115/0116` `VERIFIED_FIXED`. [Quality #814](https://github.com/MinhQuun/OurSpace/actions/runs/52719892337) đạt **9/9 PASS (11m 52s, 282/282 PG, 0 SKIP)**. Ma trận (`desktop` = `mobile`): **86/86 P0**, **763/763 AC**, **244 PASS + 3 N/A Dxx**, **40/40 E2E**. Giữ nguyên 5 nghĩa vụ M02 Stage 15 `todo` và `test:m02:rss*` `ENVIRONMENT_BLOCKED` (`OS-VA3EQ0`).
 
 **PostgreSQL · 30/12/2026** · [Mốc khởi tạo và kiểm tra tương đương](BuildReports/Stage-01-Platform-CI.md#sql-baseline) · [Tra 202 bảng theo phân hệ](../db/README.md). Database cũ trước triển khai cần được tách riêng khi dựng local mới.
@@ -28,7 +30,7 @@
 
 **Stage 07 DONE · mốc 07.19** · FP-01 Favorites shortcut được reviewer chấp nhận. Local final gate đạt lint, typecheck, unit 375/375, requirements 18/18, build 131 routes, PostgreSQL 161/161 (2.046,964 giây) và M03 desktop/mobile 36/36 trên code source `56c3059519edf9dfc444572909e78345f7f3da25`. Quality #783 attempt 2 passed all three jobs on exact `master` checkpoint `9eab128b1cd001df3629e6d45acee97c90c09b27`; Knowns 13/13 tasks and Stage 07 findings 8/8 verified. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md).
 
-**07.20 · M03** · [REV-0112 và REV-0113](ReviewFindings/History/2026-12-29.md#os-jngnwx) đã sửa, chờ xác minh độc lập. Migration 0423 xếp lịch hẹn theo thời điểm thực. Discover giữ danh sách mới khi phản hồi cũ đến muộn.
+**07.20 · M03** · [REV-0112 và REV-0113](ReviewFindings/History/2026-12-29.md#os-jngnwx) đã sửa và [được xác minh độc lập ngày 30/12](ReviewFindings/History/2026-12-30.md#stage-14--review-5fdb2f41) · VERIFIED_FIXED. Migration 0423 xếp lịch hẹn theo thời điểm thực. Discover giữ danh sách mới khi phản hồi cũ đến muộn.
 
 **06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
 
@@ -61,9 +63,13 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 12 | DONE | M09 Couple Interaction · **8/8 task done, 8/8 P0, 25/25 QA PASS.** `REV-0091..0099` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #801](https://github.com/MinhQuun/OurSpace/actions/runs/52455323207) PASS (`8c8b56da`, 27m 05s). `OP-07` và `OP-01`/`OI-M09-08`/`OI-M09-13` giữ `POLICY_BLOCKED` chờ PO. [Ma trận P0](ReviewFindings/Stage-12-P0-Gap-Audit.md) | [Stage 12](BuildReports/Stage-12-Couple-Interaction.md) |
 | 13 | DONE | M10 · 15/15 task `done`, `REV-0100..0111` `VERIFIED_FIXED`, [Quality #807](https://github.com/MinhQuun/OurSpace/actions/runs/52528118466) PASS · [Ma trận](ReviewFindings/Stage-13-P0-Gap-Audit.md) | [Stage 13](BuildReports/Stage-13-M10-Cross-Module.md) |
 | 14 | DONE | PO V1.0 chốt `OP-01/02/03/07` (`30/12/2026`). Migration `0004`, **7/7 task `done`**, `REV-0114/0115/0116` `VERIFIED_FIXED`, [Quality #814](https://github.com/MinhQuun/OurSpace/actions/runs/52719892337) PASS 9/9 (`dc6df75f`, 11m 52s, **282/282 PG**), recovery `d7d5db6e6fa5`, **86/86 P0, 763/763 AC, 244+3 N/A Dxx, 40/40 E2E**. **`RELEASE_READY: NO`** do 5 task Stage 15 `todo` & `test:m02:rss*` `ENVIRONMENT_BLOCKED` (`OS-VA3EQ0`). | [Stage 14](BuildReports/Stage-14-Backup-Restore-Hardening.md) · [Release](BuildReports/Stage-14-Release-Report.md) |
-| 15 | NOT_STARTED | Deployment preparation and handoff  | Tạo file khi bắt đầu |
+| 15 | IN_PROGRESS | Chuẩn bị local. Năm task M02 chặn phát hành. Chưa duyệt hạ tầng, lịch hay cảnh báo. | [Stage 15](BuildReports/Stage-15-Deployment-Handoff.md) |
 
 ## Trạng thái hiện hành
+
+Stage 15 đang chờ các điều kiện ngoài local trong [bàn giao](BuildReports/Stage-15-Final-Handoff.md). Source đã kiểm trên Quality #814. GitHub master tại lúc tiếp nhận là `0e853b25`. Bước kế tiếp là xác minh liên kết Vercel và phạm vi được duyệt tại đích trước mọi thay đổi từ xa.
+
+### Mốc kết thúc Stage 14 ngày 30/12
 
 Stage 14 **`DONE`** · **`RELEASE_READY: NO (EXTERNAL_BLOCKED — 5 nghĩa vụ M02 Stage 15 & host RSS OS-VA3EQ0)`**. [Quality #814](https://github.com/MinhQuun/OurSpace/actions/runs/52719892337) đạt **9/9 PASS (11m 52s, 282/282 PG, 0 SKIP)** trên `dc6df75f99b5691fa64f918c13b48db5eecf5cc7`. Dừng tại Stage 14; **không** triển khai Stage 15, không bật export production/cleanup/cloud/secrets/billing. [Chính sách PO V1.0](PO_V1_POLICY_DECISIONS_APPROVED.md) · [Đánh giá phát hành](BuildReports/Stage-14-Release-Report.md).
 

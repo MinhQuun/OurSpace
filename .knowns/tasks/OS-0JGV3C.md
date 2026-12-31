@@ -8,7 +8,7 @@ labels:
   - m02
   - production-gate
 createdAt: '2026-12-30T00:00:00.133Z'
-updatedAt: '2026-12-30T00:00:04.486Z'
+updatedAt: '2026-12-31T01:43:52.512Z'
 timeSpent: 0
 ---
 # Stage15 — Scheduled expired export cleanup (REV-0015)
@@ -25,4 +25,12 @@ Chặn bật export production. PO 30/12/2026 tách riêng vận hành từ Stag
 - [ ] #2 Chứng minh lịch phút 17 thực sự chạy thành công, batch chung 1–1000, TTL 24h, orphan, không mất source, job, ZIP còn hạn. SKIPPED hoặc dispatch tay không đủ.
 - [ ] #3 Gắn bằng chứng đã che thông tin nhạy cảm, SHA, thời điểm, người xác minh và kết luận độc lập vào hồ sơ Stage 04 trước khi cho phép bật export production.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+31/12/2026 · Stage 15.01 local 0e853b25, source dc6df75f. Đối chiếu git 98863d89 với baseline 0000 (8bad6b17058d9d27df6107251324648889da6e4ff049d34ae7fd867eec78dcbf) + 0001..0004. 0161 = media_library.media_export_jobs + create/list request, 0190 = EXECUTE claim/finish/release expired và orphan, 0193 = queue_media_export_orphan_cleanup, 0424 = upload_lease, reserve_media_export_upload, trigger commit, reclaim và grace. Xem db/modules/media_library/{functions/exports.sql,permissions.sql} và Docs/BuildReports/Stage-15-Operations-Runbook.md. Fresh/replay/upgrade và quyền RPC đạt local. Không chạy chuỗi cũ. Đích chưa duyệt, lịch #70 skipped, chưa đủ AC.
+
+31/12/2026 08:43 ICT · GitHub Actions trên 0e853b25 có thêm schedule #71 (52880541803) skipped. Chưa có bằng chứng chạy cleanup hay retry ở đích, giữ todo.
+<!-- SECTION:NOTES:END -->
 
