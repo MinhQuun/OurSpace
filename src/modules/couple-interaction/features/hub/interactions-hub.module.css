@@ -2,6 +2,8 @@
   max-width: 920px;
   margin: 0 auto;
   padding: 1.5rem 1rem 3rem;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 1rem;
 }
@@ -11,6 +13,10 @@
   gap: 0.4rem;
 }
 
+.header h1,
+.header p {
+  margin: 0;
+}
 .tabs {
   display: flex;
   flex-wrap: wrap;
@@ -20,7 +26,7 @@
 .tabButton {
   min-height: 44px;
   padding: 0.45rem 0.85rem;
-  border: 1px solid var(--border, #d8d4cf);
+  border: 1px solid var(--line-strong);
   border-radius: 0.5rem;
   background: transparent;
   color: inherit;
@@ -31,7 +37,7 @@
 .tabActive {
   background: var(--accent, #9b4d5a);
   border-color: var(--accent, #9b4d5a);
-  color: #fff;
+  color: var(--accent-ink);
   font-weight: 600;
 }
 
@@ -41,7 +47,9 @@
 }
 
 .card {
-  border: 1px solid var(--border, #d8d4cf);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  border: 1px solid var(--line-strong);
   border-radius: 0.75rem;
   padding: 0.85rem 1rem;
   background: var(--surface, #fffdfb);
@@ -57,6 +65,10 @@
   gap: 0.65rem;
 }
 
+.row > * {
+  min-width: 0;
+  max-width: 100%;
+}
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -67,7 +79,7 @@
 .input {
   min-height: 44px;
   padding: 0.45rem 0.65rem;
-  border: 1px solid var(--border, #d8d4cf);
+  border: 1px solid var(--line-strong);
   border-radius: 0.5rem;
   font: inherit;
   color: inherit;
@@ -78,7 +90,7 @@
 .select {
   min-height: 44px;
   padding: 0.45rem 0.65rem;
-  border: 1px solid var(--border, #d8d4cf);
+  border: 1px solid var(--line-strong);
   border-radius: 0.5rem;
   font: inherit;
   color: inherit;
@@ -88,7 +100,7 @@
 .button {
   min-height: 44px;
   padding: 0.45rem 0.85rem;
-  border: 1px solid var(--border, #d8d4cf);
+  border: 1px solid var(--line-strong);
   border-radius: 0.5rem;
   background: transparent;
   color: inherit;
@@ -99,7 +111,7 @@
 .buttonPrimary {
   background: var(--accent, #9b4d5a);
   border-color: var(--accent, #9b4d5a);
-  color: #fff;
+  color: var(--accent-ink);
   font-weight: 600;
 }
 
@@ -108,8 +120,8 @@
   padding: 0.6rem 0.75rem;
   border-radius: 0.5rem;
   border: 1px solid #b42318;
-  color: #912018;
-  background: #fef3f2;
+  color: var(--error-ink);
+  background: var(--error-bg);
 }
 
 .status {

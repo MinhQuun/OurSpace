@@ -220,9 +220,6 @@ export function SpecialMomentsWorkspace() {
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6 [overflow-wrap:anywhere]">
       <header className="space-y-1">
-        <p className="text-xs font-semibold uppercase tracking-widest text-rose-700">
-          OUR SPACE
-        </p>
         <h1 className="text-2xl font-semibold sm:text-3xl">
           Khoảnh khắc của chúng mình
         </h1>
@@ -251,7 +248,6 @@ export function SpecialMomentsWorkspace() {
               setCollectionMoments([]);
             }}
             aria-current={tab === item.id ? "page" : undefined}
-            className={`shrink-0 rounded-full border px-3 py-2 text-sm ${tab === item.id ? "border-rose-800 bg-rose-800 text-white" : "border-neutral-300 bg-white text-neutral-800"}`}
           >
             {item.label}
           </button>

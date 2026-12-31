@@ -1,8 +1,8 @@
 .workspace {
-  max-width: 58rem;
+  max-width: 68rem;
   margin: 0 auto;
-  padding: clamp(1rem, 4vw, 3rem);
-  color: #183d39;
+  padding: 1.5rem var(--gutter) 4rem;
+  color: var(--ink);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -23,14 +23,14 @@
   margin: 0.45rem 0;
 }
 .workspace h1 {
-  font-size: clamp(2rem, 6vw, 3rem);
-  letter-spacing: -0.04em;
+  font-size: var(--page-title);
+  letter-spacing: -0.02em;
 }
 .workspace article,
 .create {
-  background: #fff;
-  border: 1px solid #ccdcd5;
-  border-radius: 1.2rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   padding: clamp(1rem, 3vw, 2rem);
   margin: 1.2rem 0;
 }
@@ -55,9 +55,9 @@
 .workspace select,
 .workspace button {
   font: inherit;
-  border: 1px solid #8eafa6;
-  background: #fff;
-  border-radius: 0.65rem;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  border-radius: var(--control-radius);
   color: inherit;
   padding: 0.65rem;
   max-width: 100%;
@@ -70,45 +70,46 @@
   font-weight: 600;
 }
 .workspace button {
-  margin-right: 0.4rem;
+  overflow-wrap: anywhere;
 }
 .workspace button:hover,
 .workspace button:focus-visible {
-  background: #def5e9;
-  color: #174e3b;
+  background: var(--tint);
+  color: var(--accent);
 }
 .workspace .primary {
-  background: #165741;
-  color: white;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .workspace details,
 .workspace section {
   padding-block: 0.9rem;
-  border-top: 1px solid #dae6e0;
+  border-top: 1px solid var(--line);
   margin-top: 0.7rem;
 }
 .workspace summary {
   padding-block: 0.35rem;
 }
 .workspace header span {
-  background: #e7f4eb;
+  background: var(--tint);
+  color: var(--accent);
   padding: 0.3rem 0.75rem;
   border-radius: 1rem;
 }
 .workspace progress {
   width: 100%;
-  accent-color: #177c5e;
+  accent-color: var(--accent);
   margin-top: 0.75rem;
 }
 .workspace [role="alert"] {
-  color: #99371b;
+  color: var(--error-ink);
 }
 .workspace [role="status"] {
-  color: #14633c;
+  color: var(--accent);
 }
 .panel {
-  background: #f8fbf9;
-  border: 1px solid #ccdcd5;
+  background: var(--tint);
+  border: 1px solid var(--line);
   border-radius: 1rem;
   padding: 0.75rem 1.25rem;
   margin: 1rem 0;
@@ -119,5 +120,5 @@
   flex-wrap: wrap;
   gap: 0.6rem;
   padding: 0.5rem 0;
-  border-top: 1px solid #dae6e0;
+  border-top: 1px solid var(--line);
 }

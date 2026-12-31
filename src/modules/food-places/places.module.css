@@ -1,17 +1,12 @@
 .shell {
   max-width: 1180px;
   margin: auto;
-  padding: clamp(14px, 4vw, 48px);
-  font:
-    1rem/1.5 system-ui,
-    sans-serif;
-  color: #213a39;
+  padding: 1.5rem var(--gutter) 4rem;
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 .shell h1 {
-  font:
-    600 clamp(2rem, 4vw, 3.25rem)/1.15 Georgia,
-    serif;
+  font: 400 var(--page-title)/1.15 var(--display);
   margin: 14px 0;
 }
 .shell h2,
@@ -20,11 +15,11 @@
   margin: 0.65rem 0;
 }
 .shell header {
-  padding: 1rem 0 1.5rem;
+  padding: 0 0 1rem;
 }
 .shell a,
 .shell summary {
-  color: #13675c;
+  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 4px;
   cursor: pointer;
@@ -32,9 +27,9 @@
 .shell article,
 .shell form,
 .shell aside {
-  background: #fffdf9;
-  border: 1px solid #d2ded6;
-  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   padding: clamp(14px, 2vw, 26px);
   margin-bottom: 12px;
   min-width: 0;
@@ -44,7 +39,7 @@
 }
 .shell article section,
 .shell details {
-  border-top: 1px solid #d2ded6;
+  border-top: 1px solid var(--line);
   margin-top: 1rem;
   padding: 12px 0;
 }
@@ -57,7 +52,7 @@
 }
 .shell fieldset {
   padding: 12px;
-  border: 1px solid #b0c4bd;
+  border: 1px solid var(--line);
   min-width: 0;
 }
 .shell label {
@@ -71,11 +66,11 @@
   width: 100%;
   display: block;
   min-width: 0;
-  background: white;
+  background: var(--surface);
   color: inherit;
   padding: 10px;
-  border-radius: 9px;
-  border: 1px solid #78968c;
+  border-radius: var(--control-radius);
+  border: 1px solid var(--line-strong);
   font: inherit;
 }
 .shell input[type="checkbox"] {
@@ -83,15 +78,15 @@
   height: 20px;
   margin: 0 10px 0 0;
   vertical-align: middle;
-  accent-color: #205c50;
+  accent-color: var(--accent);
 }
 .shell button {
-  border: 1px solid #285f56;
-  border-radius: 22px;
+  border: 1px solid var(--accent);
+  border-radius: var(--control-radius);
   min-height: 44px;
   padding: 8px 15px;
-  color: #1b5045;
-  background: white;
+  color: var(--accent);
+  background: var(--surface);
   font: inherit;
   cursor: pointer;
   margin: 5px 5px 5px 0;
@@ -101,27 +96,53 @@
 .shell button:hover,
 .shell button[type="submit"],
 .shell header button:last-child {
-  background: #20594f;
-  color: white;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .shell button:disabled {
   opacity: 0.65;
   cursor: wait;
 }
 .shell [role="alert"] {
-  color: #932724;
+  color: var(--error-ink);
 }
 .shell small,
 .shell span {
-  color: #55675b;
+  color: var(--muted);
 }
 .shell nav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 0.25rem 1rem;
   flex-wrap: wrap;
   margin-bottom: 10px;
+}
+.shell nav a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 500;
+  text-decoration: none;
+}
+.shell nav a:hover {
+  text-decoration: underline;
+}
+.shell header nav {
+  padding: 0.75rem 0;
+  border-block: 1px solid var(--line);
+}
+.shell header nav button {
+  margin: 0;
+}
+@media (max-width: 40rem) {
+  .shell header nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: 0.9375rem;
+  }
+  .shell header nav button {
+    padding-inline: 0.5rem;
+  }
 }
 .layout {
   display: grid;

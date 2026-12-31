@@ -169,11 +169,10 @@ export function TripsHomeLibrary() {
     <main className={styles.shell}>
       <header className={styles.topbar}>
         <div>
-          <p className={styles.muted}>OUR SPACE · TRAVEL &amp; TRIP PLANNER</p>
+          <Link href="/">← Trang chủ</Link>
           <h1>Du lịch và hành trình</h1>
         </div>
         <nav className={styles.navLinks}>
-          <Link href="/">Trang chủ</Link>
           <Link href="/places">Địa điểm</Link>
           <Link href="/calendar">Lịch</Link>
           <Link href="/diary">Nhật ký</Link>

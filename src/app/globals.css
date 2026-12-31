@@ -1,90 +1,187 @@
 :root {
   color-scheme: light;
-  --ink: #342e32;
-  --muted: #655a61;
-  --paper: #faf7f2;
-  --surface: #ffffff;
-  --line: #d8cdd1;
-  --line-strong: #97828c;
-  --accent: #643c50;
-  --accent-ink: #ffffff;
-  --focus: #9c587b;
+  --ink: #302524;
+  --muted: #70605b;
+  --paper: #faf7f0;
+  --surface: #fffefa;
+  --line: #e2d9ce;
+  --line-strong: #a39286;
+  --accent: #892e40;
+  --accent-ink: #fffdf6;
+  --tint: #f5e7e4;
+  --focus: #ad4456;
   --success-bg: #e8eee5;
-  --error-bg: #f6e3e3;
-  --error-ink: #752525;
+  --error-bg: #f8e6e3;
+  --error-ink: #862727;
   --font-scale: 1;
+  --display: "Times New Roman", Times, serif;
+  --gutter: clamp(1rem, 4vw, 3rem);
+  --page-title: clamp(2rem, 4vw, 3rem);
+  --radius: 0.875rem;
+  --control-radius: 0.5rem;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #f5eef2;
-  --muted: #c9bcc4;
-  --paper: #161214;
-  --surface: #241d21;
-  --line: #4c3f46;
-  --line-strong: #a28895;
-  --accent: #e2a9c6;
-  --accent-ink: #2a1620;
-  --focus: #f3bcd8;
-  --success-bg: #1e2f27;
-  --error-bg: #3a2024;
-  --error-ink: #ffd9dd;
+  --ink: #fcf3e9;
+  --muted: #d1bfb8;
+  --paper: #211b1b;
+  --surface: #2e2626;
+  --line: #504243;
+  --line-strong: #a28a89;
+  --accent: #f4a9b5;
+  --accent-ink: #391720;
+  --tint: #482b32;
+  --focus: #ffbeca;
+  --success-bg: #253b31;
+  --error-bg: #48282b;
+  --error-ink: #ffcdca;
 }
 html {
   font-size: calc(100% * var(--font-scale, 1));
 }
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  line-height: 1.5;
+  accent-color: var(--accent);
 }
 main {
-  max-width: 72rem;
+  max-width: 76rem;
   min-height: 100svh;
   margin: auto;
-  padding: clamp(2rem, 8vw, 8rem) clamp(1.5rem, 7vw, 6rem);
+  padding: 1.5rem var(--gutter) 4rem;
+  overflow-wrap: anywhere;
+}
+:where(a) {
+  color: var(--accent);
+  text-underline-offset: 0.22em;
+  text-decoration-thickness: 1px;
+}
+:where(a:hover) {
+  text-decoration-thickness: 2px;
+}
+:where(button, input, select, textarea) {
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+:where(button, summary, select) {
+  cursor: pointer;
+}
+:where(button) {
+  color: var(--ink);
+  background: var(--surface);
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--control-radius);
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+:where(button:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+:where(button, a, input, select, textarea) {
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    color 150ms;
+}
+:where(summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
 }
 .eyebrow {
-  font-size: 0.75rem;
-  letter-spacing: 0.24em;
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+
+  text-decoration: none;
+}
+main > a[href="/"],
+main > header > a[href="/"] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+a.eyebrow::before {
+  content: "←";
+  margin-right: 0.5rem;
 }
 h1 {
-  font-family: Georgia, serif;
-  font-size: clamp(2.6rem, 6vw, 5rem);
-  line-height: 1.13;
-  font-weight: 400;
-  margin: 4rem 0 1.5rem;
+  font: 400 var(--page-title)/1.18 var(--display);
+  text-wrap: balance;
+  margin: 1rem 0;
+}
+:where(h2, h3) {
+  line-height: 1.3;
+  font-weight: 600;
 }
 .intro {
   color: var(--muted);
-  max-width: 32rem;
-  line-height: 1.7;
-  font-size: 1.1rem;
-}
-aside {
-  border-top: 1px solid var(--line);
-  margin-top: 4rem;
-  padding-top: 1.5rem;
-  max-width: 34rem;
-}
-aside h2 {
-  font-size: 1rem;
-}
-aside p {
-  color: var(--muted);
+  max-width: 40rem;
   line-height: 1.6;
 }
 .account-page {
-  max-width: 44rem;
-  padding-top: 3rem;
+  max-width: 52rem;
+}
+.account-page > .account-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: clamp(1rem, 4vw, 2rem);
+  margin: 1rem 0;
 }
 .account-card h1 {
-  font-size: clamp(2rem, 5vw, 3rem);
-  margin-top: 2.5rem;
+  font-size: clamp(2rem, 4vw, 2.5rem);
+  margin: 0 0 0.75rem;
+}
+.account-card :is(h2, h3) {
+  margin-block: 1.5rem 0.75rem;
+}
+.account-card :is(h2, h3):first-child {
+  margin-top: 0;
+}
+.account-page > nav,
+.account-card nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin-block: 1rem;
+}
+.account-page > nav a,
+.account-card nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.account-card button:not(:disabled):hover {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.account-card .text-button:hover {
+  text-decoration-thickness: 2px;
+  box-shadow: none;
+}
+.account-card label:has(> input:is([type="checkbox"], [type="radio"])) {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.account-card input:is([type="radio"], [type="checkbox"]) {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
 }
 .account-card fieldset {
   border: 0;
@@ -98,16 +195,7 @@ aside p {
   margin: 1rem 0;
   font-weight: 600;
 }
-.account-card input {
-  width: 100%;
-  min-width: 0;
-  padding: 0.8rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 0.5rem;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-}
+.account-card input,
 .account-card select,
 .account-card textarea {
   width: 100%;
@@ -125,11 +213,7 @@ aside p {
   background: transparent;
   accent-color: var(--accent);
 }
-.account-card input[type="checkbox"] {
-  width: auto;
-  min-width: 1.5rem;
-  height: 1.5rem;
-}
+
 .account-card button {
   min-height: 44px;
   border: 0;
@@ -142,7 +226,7 @@ aside p {
 }
 .account-card button:disabled {
   opacity: 0.65;
-  cursor: wait;
+  cursor: not-allowed;
 }
 .account-card .text-button {
   color: var(--accent);
@@ -151,6 +235,7 @@ aside p {
   text-align: left;
   margin-top: 0.75rem;
   text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .field-help {
   color: var(--muted);
@@ -215,6 +300,11 @@ a:focus-visible {
 .session-list {
   list-style: none;
   padding: 0;
+}
+.session-actions > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .session-list li {
   margin: 1rem 0;

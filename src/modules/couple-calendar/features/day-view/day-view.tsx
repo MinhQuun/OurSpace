@@ -126,7 +126,7 @@ export default function DayView() {
       aria-busy={loading}
     >
       <header className={styles.brand}>
-        <p className={styles.eyebrow}>OUR SPACE · M05</p>
+
         <h1>Lịch của chúng mình</h1>
         <span>Múi giờ hiển thị · {timezone}</span>
         <p className={styles.lede}>

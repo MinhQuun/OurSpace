@@ -79,10 +79,9 @@ export function MoneyWorkspace() {
     data?.spaces.filter((s) => s.owner && s.state === "active") ?? [];
   return (
     <main className={styles.workspace}>
-      <Link href="/">← Our Space</Link>
+      <Link href="/">← Trang chủ</Link>
       <header>
         <div>
-          <p>OUR MONEY · TÀI CHÍNH</p>
           <h1>Ngân sách &amp; tiết kiệm</h1>
         </div>
         <button onClick={() => void refresh()} disabled={busy}>

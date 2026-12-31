@@ -341,13 +341,12 @@ export default function InteractionsHub() {
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <p className="eyebrow">M09 · OUR INTERACTIONS</p>
+        <Link href="/">← Trang chủ</Link>
         <h1>Tương tác của chúng mình</h1>
         <p className={styles.status}>
-          Dòng hoạt động, tìm kiếm bình luận, lịch sử, thùng rác 30 ngày và xuất
-          dữ liệu theo quyền hiện tại. Không có hộp thư chat độc lập.{" "}
+          Xem lại hoạt động và tìm bình luận. Các mục đã xóa được giữ trong thùng rác 30 ngày.{" "}
           <Link href="/account/notifications" className={styles.link}>
-            Mở Trung tâm thông báo &amp; tùy chọn chung (M10)
+            Cài đặt thông báo
           </Link>
           .
         </p>

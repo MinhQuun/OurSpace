@@ -1,0 +1,95 @@
+.page {
+  max-width: 72rem;
+}
+.access,
+.profile {
+  display: grid;
+  align-items: start;
+  margin-top: 2rem;
+  gap: 2rem;
+}
+.access {
+  max-width: 60rem;
+  margin: clamp(2rem, 7vh, 6rem) auto 0;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+  gap: 0;
+}
+.access::before {
+  content: "";
+  align-self: stretch;
+  background: url("/lake.svg") 55% center / cover;
+}
+.access > section,
+.profile > section {
+  min-width: 0;
+  padding: clamp(1.25rem, 3vw, 3rem);
+}
+.access fieldset {
+  margin-top: 0.5rem;
+}
+.access button[type="submit"] {
+  width: 100%;
+  font-weight: 600;
+}
+.access label {
+  font-weight: 500;
+}
+.access input {
+  font-weight: 400;
+}
+.reset {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  width: fit-content;
+  margin: -0.5rem 0 1rem auto;
+  font-size: 0.9375rem;
+}
+.profile {
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 18rem);
+}
+.profile > section {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+.directory h2 {
+  font: 400 1.375rem var(--display);
+  margin: 0 0 0.5rem;
+}
+.directory section {
+  padding-bottom: 1.25rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+.directory a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.5rem 0;
+  text-decoration: none;
+}
+.directory a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 48rem) {
+  .page {
+    padding-top: 0.75rem;
+  }
+  .access,
+  .profile {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 1rem;
+  }
+  .access {
+    max-width: 30rem;
+  }
+  .access::before {
+    height: clamp(5rem, 22vw, 8rem);
+    background-position: center 75%;
+  }
+}

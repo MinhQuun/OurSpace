@@ -1,5 +1,6 @@
 "use client";
 
+import styles from "./home.module.css";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePreferences } from "../preference-runtime";
@@ -313,7 +314,9 @@ export default function HomeDashboard({ accountId }: { accountId: string }) {
           <h2>Không gian chung</h2>
           {!info || !info.spaceId ? (
             <>
-              <p>Bạn chưa ghép đôi. Dữ liệu cá nhân của bạn vẫn luôn riêng tư.</p>
+              <p>
+                Bạn chưa ghép đôi. Dữ liệu cá nhân của bạn vẫn luôn riêng tư.
+              </p>
               <Link href="/account/pairing">Đi đến ghép đôi</Link>
             </>
           ) : (
@@ -335,8 +338,10 @@ export default function HomeDashboard({ accountId }: { accountId: string }) {
               )}
               {info.anniversaryName && info.anniversaryDate && (
                 <p>
-                  Kỷ niệm: {info.anniversaryName} (
-                  {formatCalendarDate(info.anniversaryDate)})
+                  Kỷ niệm: <strong>{info.anniversaryName}</strong> ·{" "}
+                  <time dateTime={info.anniversaryDate}>
+                    {formatCalendarDate(info.anniversaryDate)}
+                  </time>
                 </p>
               )}
               <p>
@@ -367,7 +372,7 @@ export default function HomeDashboard({ accountId }: { accountId: string }) {
             <span className="home-widget-count">({data?.totalCount ?? 0})</span>
           </h2>
           {!data || data.items.length === 0 ? (
-            <p>Không có sự kiện sắp tới được phép hiển thị.</p>
+            <p>Chưa có sự kiện sắp tới.</p>
           ) : (
             <ul>
               {data.items.map((ev) => (
@@ -402,14 +407,15 @@ export default function HomeDashboard({ accountId }: { accountId: string }) {
             <span className="home-widget-count">({data?.totalCount ?? 0})</span>
           </h2>
           {!data || data.items.length === 0 ? (
-            <p>Chưa có kỷ niệm nào được phép hiển thị.</p>
+            <p>Chưa có kỷ niệm nào ở đây.</p>
           ) : (
             <ul>
               {data.items.map((item) => (
                 <li key={item.id}>
                   <Link href={safeHref(item.href)}>{item.title}</Link>{" "}
                   <small>
-                    ({MEMORY_LABELS[item.kind]} · {formatDateTime(item.updatedAt)})
+                    ({MEMORY_LABELS[item.kind]} ·{" "}
+                    {formatDateTime(item.updatedAt)})
                   </small>
                 </li>
               ))}
@@ -438,7 +444,7 @@ export default function HomeDashboard({ accountId }: { accountId: string }) {
             {data?.completedCount ?? 0}
           </p>
           {!data || data.items.length === 0 ? (
-            <p>Chưa có mục tiêu nào được phép hiển thị.</p>
+            <p>Chưa có mục tiêu nào ở đây.</p>
           ) : (
             <ul>
               {data.items.map((goal) => (
@@ -474,7 +480,9 @@ export default function HomeDashboard({ accountId }: { accountId: string }) {
         >
           <h2>
             Thông báo chưa đọc{" "}
-            <span className="home-widget-count">({data?.unreadCount ?? 0})</span>
+            <span className="home-widget-count">
+              ({data?.unreadCount ?? 0})
+            </span>
           </h2>
           {!data || data.items.length === 0 ? (
             <p>Bạn không có thông báo chưa đọc nào.</p>
@@ -499,7 +507,7 @@ export default function HomeDashboard({ accountId }: { accountId: string }) {
   }
 
   return (
-    <div className="home-dashboard" aria-busy={loading || saving}>
+    <div className={styles.dashboard} aria-busy={loading || saving}>
       <div className="session-actions">
         <button
           type="button"
@@ -550,11 +558,13 @@ export default function HomeDashboard({ accountId }: { accountId: string }) {
       )}
 
       {editing && (
-        <section className="account-card" aria-label="Tùy chỉnh các khối trang chủ">
+        <section
+          className="account-card"
+          aria-label="Tùy chỉnh các khối trang chủ"
+        >
           <h2>Tùy chỉnh các khối trang chủ</h2>
           <p>
-            Cấu hình chỉ áp dụng cho tài khoản {accountId.slice(0, 8)}… và không
-            ảnh hưởng tài khoản Partner.
+            Thay đổi chỉ áp dụng cho tài khoản {accountId.slice(0, 8)}… của bạn.
           </p>
           <ol>
             {draftWidgets.map((w, index) => (
@@ -612,7 +622,7 @@ export default function HomeDashboard({ accountId }: { accountId: string }) {
           </p>
         </section>
       ) : (
-        <div className="home-widget-list">
+        <div className={`home-widget-list ${styles.widgets}`}>
           {orderedWidgets.map((w) => renderWidget(w))}
         </div>
       )}

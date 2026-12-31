@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loginCredentials } from "@/server/account-platform/local-demo.server";
 import { authRuntime } from "@/server/account-platform/auth-runtime.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 import type { SecondFactor } from "@/modules/account-platform/auth/session.server";
@@ -598,7 +599,8 @@ export async function POST(request: NextRequest, context: Context) {
         throw error;
       }
     }
-    const loginCompositeKey = `${ipKey}:${input.email}`;
+    const login = loginCredentials(input.email, input.password);
+    const loginCompositeKey = `${ipKey}:${login.email}`;
     // Atomic consume BEFORE provider call prevents concurrent burst bypass; reset on success.
     const ipLimit = await auth.security.consumeRateLimit("auth_ip", ipKey);
     if (!ipLimit.allowed) return rateLimited(ipLimit.retry_after);
@@ -610,8 +612,8 @@ export async function POST(request: NextRequest, context: Context) {
     let session;
     try {
       session = await auth.sessions.login(
-        input.email,
-        input.password,
+        login.email,
+        login.password,
         undefined,
         secondFactor,
       );

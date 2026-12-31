@@ -1069,8 +1069,8 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
 
   return (
     <div className={styles.shell}>
+      <Link className={styles.backLink} href="/" onClick={confirmDiaryNavigation}>← Trang chủ</Link>
       <header className={styles.hero}>
-        <p className={styles.eyebrow}>OUR SPACE · M01</p>
         <div className={styles.heroRow}>
           <div>
             <h1>Nhật ký của chúng mình</h1>
@@ -1079,11 +1079,8 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
               độ riêng tư.
             </p>
           </div>
-          <span className={styles.privacy}>
-            <span aria-hidden="true">🔒</span> Mặc định riêng tư
-          </span>
         </div>
-        <nav className={styles.navLinks} aria-label="Điều hướng M01">
+        <nav className={styles.navLinks} aria-label="Điều hướng nhật ký">
           <Link href="/diary/read" onClick={confirmDiaryNavigation}>Đọc và tìm nhật ký</Link>
           {selectedId && (
             <Link href={`/diary/read?entry=${encodeURIComponent(selectedId)}`} onClick={confirmDiaryNavigation}>
@@ -1091,7 +1088,6 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
             </Link>
           )}
           <Link href="/photobooks" onClick={confirmDiaryNavigation}>Photobook</Link>
-          <Link href="/" onClick={confirmDiaryNavigation}>Trang chủ</Link>
         </nav>
       </header>
 
@@ -1103,7 +1099,6 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
         >
           <div className={styles.timelineHeading}>
             <div>
-              <p className={styles.kicker}>NHỮNG NGÀY ĐÁNG NHỚ</p>
               <h2 id="timeline-title">Dòng thời gian</h2>
             </div>
             <button
@@ -1477,7 +1472,7 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
 
             <div className={styles.formFooter}>
               <p className={styles.privacyNote}>
-                🔒 Chỉ bạn có thể đọc bài này.
+                Chỉ bạn có thể đọc bài này.
               </p>
               <p className={styles.saveStatus} role="status">
                 {saving

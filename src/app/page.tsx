@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { useEffect, useState } from "react";
+import {
+  Welcome,
+  Workspace,
+} from "@/modules/account-platform/features/home/home-layout";
 import HomeDashboard from "@/modules/account-platform/features/home/home-dashboard";
 
 type SessionState = {
@@ -50,82 +53,18 @@ function useSession(): SessionState {
   return { session, loaded };
 }
 
-function shortId(accountId: string) {
-  return accountId.length > 8 ? accountId.slice(0, 8) + "…" : accountId;
-}
-
-function SignedInHome({
-  session,
-}: {
-  session: { accountId: string };
-}): ReactNode {
-  return (
-    <>
-      <p className="eyebrow">OUR SPACE</p>
-      <h1>Chào mừng quay lại</h1>
-      <p className="intro">
-        Trang chủ của bạn. Dữ liệu hiển thị chỉ những gì tài khoản này có quyền
-        xem; nội dung cá nhân của Partner không bị hiển thị qua inference.
-      </p>
-      <HomeDashboard accountId={session.accountId} />
-      <section className="account-card" aria-busy={false}>
-        <h2>Lối tắt nhanh</h2>
-        <p>
-          Mã tài khoản: <code>{shortId(session.accountId)}</code>
-        </p>
-        <div className="session-actions">
-          <Link href="/account">Tài khoản &amp; cài đặt</Link>
-          <Link href="/account/notifications">Thông báo</Link>
-          <Link href="/interactions">Tương tác của chúng mình</Link>
-          <Link href="/account/spaces">Space và ngừng liên kết</Link>
-          <Link href="/account/couple">Hồ sơ chung</Link>
-          <Link href="/photobooks">Photobook</Link>
-          <Link href="/diary">Nhật ký</Link>
-          <Link href="/special-moments">Khoảnh khắc của chúng mình</Link>
-          <Link href="/places">Địa điểm và hẹn hò</Link>
-          <Link href="/trips">Du lịch và hành trình</Link>
-          <Link href="/budget-savings">Ngân sách và tiết kiệm</Link>
-          <Link href="/bucket-list">Ước muốn và mục tiêu</Link>
-          <Link href="/calendar">Lịch của chúng mình</Link>
-        </div>
-      </section>
-    </>
-  );
-}
-
 export default function Home() {
   const { session, loaded } = useSession();
-  if (!loaded) {
+  if (!loaded)
     return (
-      <main>
-        <p className="eyebrow">OUR SPACE</p>
-        <h1>Đang tải…</h1>
+      <main aria-busy="true">
+        <p role="status">Đang tải…</p>
       </main>
     );
-  }
-  return session ? <SignedInHome session={session} /> : <SignedOutHome />;
-}
-
-function SignedOutHome(): ReactNode {
+  if (!session) return <Welcome />;
   return (
-    <>
-      <p className="eyebrow">OUR SPACE</p>
-      <h1>
-        Một nơi dành cho
-        <br />
-        hai chúng mình.
-      </h1>
-      <p className="intro">
-        Những kỷ niệm nhỏ, những dự định lớn — cùng nhau gìn giữ.
-      </p>
-      <aside role="status">
-        <h2>Không gian đang được chuẩn bị</h2>
-        <p>
-          Bản thử nghiệm đã có đăng ký và đăng nhập. Các tính năng không gian
-          chung đang được hoàn thiện.
-        </p>
-        <Link href="/account">Đăng nhập hoặc tạo tài khoản</Link>
-      </aside>
-    </>
+    <Workspace>
+      <HomeDashboard accountId={session.accountId} />
+    </Workspace>
   );
 }

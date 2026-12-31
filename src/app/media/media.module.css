@@ -1,0 +1,74 @@
+.library {
+  max-width: 80rem;
+}
+.library > a,
+.library > nav a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.library > h1 {
+  margin-bottom: 0.5rem;
+}
+.library > p {
+  margin: 0;
+  color: var(--muted);
+}
+.library > nav {
+  display: flex;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-block: 1.5rem;
+}
+.library > nav a:first-child {
+  padding: 0.625rem 1rem;
+  text-decoration: none;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: var(--control-radius);
+}
+.library > nav a:hover {
+  text-decoration: underline;
+}
+
+.library
+  > section
+  :is(
+    input:not([type="checkbox"], [type="radio"], [type="range"]),
+    textarea,
+    select
+  ) {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--control-radius);
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+.library fieldset {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin: 1rem 0;
+  background: var(--surface);
+}
+.library > section > form > fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  padding: 1rem;
+}
+.library > section > form > fieldset > p {
+  grid-column: 1/-1;
+  margin: 0;
+  color: var(--muted);
+}
+.library > section > form > fieldset > label {
+  display: grid;
+  min-width: 0;
+  gap: 0.375rem;
+}
+.library > section > form > fieldset > legend {
+  font-weight: 600;
+}

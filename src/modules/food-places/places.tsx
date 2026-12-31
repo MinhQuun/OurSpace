@@ -147,7 +147,7 @@ export function Places() {
   return (
     <main className={styles.shell}>
       <header>
-        <Link href="/">Our Space</Link>
+        <Link href="/">← Trang chủ</Link>
         <h1>Địa điểm và hẹn hò</h1>
         <nav>
           <button disabled={busy} onClick={() => navigate()}>
@@ -170,7 +170,7 @@ export function Places() {
               <Link href="/places/visits">Lần ghé</Link>
               <Link href="/places/discover">Tìm, chọn và thống kê</Link>
               <Link href="/places/discover?favorite=mine">Địa điểm yêu thích</Link>
-              <Link href="/places/portability">Sao lưu và xuất M03</Link>
+              <Link href="/places/portability">Sao lưu và xuất dữ liệu</Link>
             </>
           )}
           {!loading && !editor && !place && (

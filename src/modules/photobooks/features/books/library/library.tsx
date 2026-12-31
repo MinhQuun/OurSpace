@@ -302,7 +302,6 @@ export default function PhotobookLibrary() {
   return (
     <div className={styles.shell}>
       <header className={styles.hero}>
-        <p className={styles.eyebrow}>OUR SPACE · M01</p>
         <h1>Photobook của chúng mình</h1>
         <p className={styles.lede}>
           Gom những khoảnh khắc thành một cuốn sách để cùng lưu giữ.
@@ -316,10 +315,9 @@ export default function PhotobookLibrary() {
       >
         <div className={styles.sectionHeading}>
           <div>
-            <p className={styles.kicker}>BẮT ĐẦU MỘT CÂU CHUYỆN</p>
             <h2 id="create-title">Tạo photobook</h2>
           </div>
-          <span className={styles.privacy}>{shareRole === "private" ? "🔒 Riêng tư" : "Đã chọn chia sẻ"}</span>
+          <span className={styles.privacy}>{shareRole === "private" ? "Riêng tư" : "Đã chọn chia sẻ"}</span>
         </div>
         <p className={styles.help}>
           Sách mặc định ở chế độ riêng tư. Nếu chọn chia sẻ, quyền chỉ được cấp cho người đồng hành đang ghép đôi.

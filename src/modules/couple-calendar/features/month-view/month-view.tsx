@@ -1,6 +1,9 @@
 "use client";
 
-import { calendarIsVisible, useCalendarDisplay } from "../display/use-calendar-display";
+import {
+  calendarIsVisible,
+  useCalendarDisplay,
+} from "../display/use-calendar-display";
 import { displayClock } from "../display/display";
 
 import Link from "next/link";
@@ -63,15 +66,34 @@ function eventTime(event: CalendarEvent): string {
 }
 
 export default function MonthView() {
-  const { today, timezone, hourCycle, currentDate, calendarPreferences, calendarPreferencesLoaded } = useCalendarDisplay();
+  const {
+    today,
+    timezone,
+    hourCycle,
+    currentDate,
+    calendarPreferences,
+    calendarPreferencesLoaded,
+  } = useCalendarDisplay();
   const pathname = usePathname();
   const router = useRouter();
   useEffect(() => {
-    if (calendarPreferencesLoaded && pathname === "/calendar" && calendarPreferences.default_view !== "month")
+    if (
+      calendarPreferencesLoaded &&
+      pathname === "/calendar" &&
+      calendarPreferences.default_view !== "month"
+    )
       router.replace("/calendar/" + calendarPreferences.default_view);
-  }, [calendarPreferencesLoaded, calendarPreferences.default_view, pathname, router]);
+  }, [
+    calendarPreferencesLoaded,
+    calendarPreferences.default_view,
+    pathname,
+    router,
+  ]);
   const [chosenMonth, setMonth] = useState<Date | null>(null);
-  const month = useMemo(() => chosenMonth ?? new Date(today.getFullYear(), today.getMonth(), 1), [chosenMonth, today]);
+  const month = useMemo(
+    () => chosenMonth ?? new Date(today.getFullYear(), today.getMonth(), 1),
+    [chosenMonth, today],
+  );
   const [chosenDate, setSelectedDate] = useState<string | null>(null);
   const selectedDate = chosenDate ?? dateKey(today);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -81,12 +103,18 @@ export default function MonthView() {
   const [createOpen, setCreateOpen] = useState(false);
 
   const dates = useMemo(
-    () => monthGridDates(month.getFullYear(), month.getMonth(), calendarPreferences.week_start),
+    () =>
+      monthGridDates(
+        month.getFullYear(),
+        month.getMonth(),
+        calendarPreferences.week_start,
+      ),
     [month, calendarPreferences.week_start],
   );
-  const visibleWeekdayLabels = calendarPreferences.week_start === "sunday"
-    ? ["CN", "T2", "T3", "T4", "T5", "T6", "T7"]
-    : weekdayLabels;
+  const visibleWeekdayLabels =
+    calendarPreferences.week_start === "sunday"
+      ? ["CN", "T2", "T3", "T4", "T5", "T6", "T7"]
+      : weekdayLabels;
   const from = dateKey(dates[0]);
   const through = dateKey(dates[dates.length - 1]);
   const requestKey = `${from}:${through}:${timezone}:${hourCycle}:${retryCount}`;
@@ -94,10 +122,13 @@ export default function MonthView() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/calendar/events?from=${from}&through=${through}&displayZone=${encodeURIComponent(timezone)}`, {
-      cache: "no-store",
-      signal: controller.signal,
-    })
+    fetch(
+      `/api/calendar/events?from=${from}&through=${through}&displayZone=${encodeURIComponent(timezone)}`,
+      {
+        cache: "no-store",
+        signal: controller.signal,
+      },
+    )
       .then(async (response) => {
         if (!response.ok) {
           const message =
@@ -124,7 +155,12 @@ export default function MonthView() {
           return;
         }
         if (!controller.signal.aborted) {
-          setEvents((data as { events: CalendarEvent[] }).events.map((event) => ({ ...event, hourCycle })));
+          setEvents(
+            (data as { events: CalendarEvent[] }).events.map((event) => ({
+              ...event,
+              hourCycle,
+            })),
+          );
         }
         setError("");
       })
@@ -144,7 +180,11 @@ export default function MonthView() {
     () =>
       loading
         ? []
-        : events.filter((event) => calendarIsVisible(event.shared, calendarPreferences) && eventCoversDate(event, selectedDate)),
+        : events.filter(
+            (event) =>
+              calendarIsVisible(event.shared, calendarPreferences) &&
+              eventCoversDate(event, selectedDate),
+          ),
     [events, loading, selectedDate, calendarPreferences],
   );
 
@@ -190,21 +230,9 @@ export default function MonthView() {
   return (
     <div className={styles.shell}>
       <header className={styles.hero}>
-        <p className={styles.eyebrow}>OUR SPACE · M05</p>
-        <div className={styles.heroRow}>
-          <div>
-            <h1 id="calendar-title">Lịch của chúng mình</h1>
-            <span>Múi giờ hiển thị · {timezone}</span>
-            <p className={styles.lede}>
-              Lịch chỉ hiển thị sự kiện tài khoản của bạn có quyền xem.
-            </p>
-          </div>
-          <span className={styles.privacy}>
-            <span aria-hidden="true">🔒</span> Riêng tư theo quyền
-          </span>
-        </div>
+        <h1 id="calendar-title">Lịch của chúng mình</h1>
+        <p className={styles.lede}>Múi giờ hiển thị · {timezone}</p>
         <nav className={styles.navLinks} aria-label="Điều hướng Our Space">
-          <Link href="/">Trang chủ</Link>
           <Link href="/calendar/settings">Cài đặt lịch</Link>
           <Link href="/calendar/upcoming">Sắp tới</Link>
           <Link href="/calendar/search">Tìm kiếm và xuất lịch</Link>
@@ -289,7 +317,11 @@ export default function MonthView() {
             const dayEvents =
               loading || error
                 ? []
-                : events.filter((event) => calendarIsVisible(event.shared, calendarPreferences) && eventCoversDate(event, key));
+                : events.filter(
+                    (event) =>
+                      calendarIsVisible(event.shared, calendarPreferences) &&
+                      eventCoversDate(event, key),
+                  );
             const inMonth = date.getMonth() === month.getMonth();
             const isToday = key === dateKey(today);
             const isSelected = key === selectedDate;

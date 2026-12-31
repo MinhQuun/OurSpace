@@ -349,7 +349,7 @@ export function BucketWorkspace() {
   };
   return (
     <main className={styles.main}>
-      <Link href="/">← Our Space</Link>
+      <Link href="/">← Trang chủ</Link>
       <h1>Ước muốn và mục tiêu</h1>
       <div className={styles.feedback}>
         <span role="status">
